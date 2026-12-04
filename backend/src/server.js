@@ -112,7 +112,7 @@ function freshGame(config) {
     maxTicketsPerPlayer: 3,    // tối đa vé mỗi người
     betPerTicket: 5000,
     maxWinners: 2,
-    rollSeconds: 4.5,
+    rollSeconds: 10,
     autoRollSeconds: 9,
     minNumber: 1,
     maxNumber: 90,
@@ -154,7 +154,8 @@ let game = readJSON(STATE_FILE, null);
 if (!game || !game.config || !Array.isArray(game.drawn) || !Array.isArray(game.tickets)) {
   game = freshGame();
 }
-game.config = Object.assign({ maxPlayers: 200, maxTicketsPerPlayer: 3, betPerTicket: 5000, maxWinners: 2, rollSeconds: 4.5, autoRollSeconds: 9, minNumber: 1, maxNumber: 90 }, game.config || {});
+game.config = Object.assign({ maxPlayers: 200, maxTicketsPerPlayer: 3, betPerTicket: 5000, maxWinners: 2, rollSeconds: 10, autoRollSeconds: 9, minNumber: 1, maxNumber: 90 }, game.config || {});
+game.config.rollSeconds = Math.max(10, Math.min(20, Number(game.config.rollSeconds) || 10));
 if (!Array.isArray(game.topWinners)) game.topWinners = [];
 if (!game.payments || typeof game.payments !== 'object') game.payments = {};
 if (typeof game.maxWinnersReached !== 'boolean') game.maxWinnersReached = false;
@@ -168,8 +169,11 @@ let pendingPhysicsDraw = null; // { snapshot, onDone, timer } - chờ bóng từ
 // Chế độ tự xổ liên tục cho đến khi có người KINH
 let autoRunning = false;
 let roundStartWinners = 0;
+let autoNextTimer = null;
+let autoAwaitingLanding = null;
+let lastLandedBall = null;
 // Admin bật Bot đọc số:server giữ nhịp tự xổ chậm lại để giọng đọc kịp phát.
-let botEnabled = false;
+let botEnabled = true;
 let sfxEnabled = true;
 let announcerStyleIndex = 0;
 let showRules = false;
@@ -748,9 +752,10 @@ function doDraw(manualNumber, onDone, durationOverride) {
     if (!hasAvailable) { io.emit('draw:error', { message: 'Đã xổ hết các số!' }); return; }
   }
 
-  const duration = durationOverride
-    ? Math.max(300, Math.min(20000, Number(durationOverride)))
-    : Math.max(1000, Math.min(20000, (Number(cfg.rollSeconds) || 6) * 1000));
+  // Explicit-number/manual draws remain immediate; the normal cage draw runs at least 10s.
+  const duration = manual
+    ? Math.max(300, Math.min(20000, Number(durationOverride) || 300))
+    : Math.max(10000, Math.min(20000, (Number(cfg.rollSeconds) || 10) * 1000));
   const snapshot = game;              // nếu đổi ván trong lúc quay thì bỏ kết quả cũ
   rolling = true;
   io.emit('draw:rolling', {
@@ -780,7 +785,7 @@ function doDraw(manualNumber, onDone, durationOverride) {
       }
       if (typeof onDone === 'function') onDone();
     }
-  }, 20000);
+  }, 40000);
 }
 
 function commitDraw(num, snapshot, onDone) {
@@ -952,7 +957,7 @@ function commitDraw(num, snapshot, onDone) {
     }
     rolling = false;
     emitHostStateThrottled();
-    if (typeof onDone === 'function') onDone();
+    if (typeof onDone === 'function') onDone(num);
 }
 
 /* ---------------- Tự xổ đến khi có KINH ---------------- */
@@ -998,7 +1003,6 @@ function nextAutoDraw() {
     io.emit('auto:state', { running: false });
     return;
   }
-  const autoMs = Math.max(300, Math.min(30000, (Number(game.config.autoRollSeconds) || 6) * 1000));
   doDraw(undefined, () => {
     if (!autoRunning) return;
     // Chỉ DỪNG khi đã đạt điều kiện kết thúc ván (đủ số người Kinh).
@@ -1007,14 +1011,30 @@ function nextAutoDraw() {
     const reached = limit > 0 ? game.winners.length >= limit : game.winners.length > 0;
     if (reached) {
       autoRunning = false;
+      autoAwaitingLanding = null;
       io.emit('auto:state', { running: false });
       io.emit('auto:stopped', buildRoundSummary());
     } else {
-      // Khi bật Bot đọc số: lượt tự xổ kế tiếp chỉ chạy sau khi giọng đọc
-      // hiện tại phát ít nhất 2.5 giây.
-      setTimeout(nextAutoDraw, botEnabled ? 2500 : 400);
+      // Bắt đầu đếm khoảng nghỉ sau khi TV xác nhận bi đã nằm trong khay.
+      autoAwaitingLanding = { number: game.drawn[game.drawn.length - 1], gameId: game.id };
+      if (lastLandedBall
+        && lastLandedBall.number === autoAwaitingLanding.number
+        && lastLandedBall.gameId === autoAwaitingLanding.gameId) {
+        scheduleNextAutoDraw();
+      }
     }
-  }, autoMs);
+  });
+}
+
+function scheduleNextAutoDraw() {
+  if (!autoRunning || !autoAwaitingLanding) return;
+  autoAwaitingLanding = null;
+  clearTimeout(autoNextTimer);
+  const delayMs = Math.max(300, Math.min(30000, (Number(game.config.autoRollSeconds) || 9) * 1000));
+  autoNextTimer = setTimeout(() => {
+    autoNextTimer = null;
+    nextAutoDraw();
+  }, delayMs);
 }
 
 /* ---------------- Socket ---------------- */
@@ -1095,7 +1115,8 @@ io.on('connection', (socket) => {
   // Cập nhật giá trực tiếp trước khi phát vé; sau khi phát vé phải dùng
   // cấu hình ván mới để không làm thay đổi khoản cược đã thông báo/thu.
   socket.on('bot:state', ({ enabled } = {}) => {
-    botEnabled = !!enabled;
+    // Bot voice is always enabled; ignore legacy/admin attempts to disable it.
+    botEnabled = true;
   });
   socket.on('announcer:style', ({ index } = {}) => {
     const n = Number(index);
@@ -1138,15 +1159,10 @@ io.on('connection', (socket) => {
       game.config.maxWinners = Math.max(0, Number(s.maxWinners) || 0);
     }
     if (s.rollSeconds !== undefined) {
-      game.config.rollSeconds = Math.max(1, Math.min(15, Number(s.rollSeconds) || 4.5));
+      game.config.rollSeconds = Math.max(10, Math.min(20, Number(s.rollSeconds) || 10));
     }
     if (s.autoRollSeconds !== undefined) {
       game.config.autoRollSeconds = Math.max(0.3, Math.min(30, Number(s.autoRollSeconds) || 9));
-    }
-    // Quay tự động luôn lớn hơn thời gian quay ít nhất 3.5 giây (đủ thời gian đọc chốt số).
-    if (game.config.autoRollSeconds < game.config.rollSeconds + 3.5) {
-      game.config.autoRollSeconds = game.config.rollSeconds + 3.5;
-      socket.emit('settings:error', { message: 'Quay tự động phải lớn hơn thời gian quay ít nhất 3.5 giây.', field: 'autoRollSeconds' });
     }
     persistState();
     emitHostState();
@@ -1164,13 +1180,16 @@ io.on('connection', (socket) => {
       return;
     }
     const maxPlayers = Math.max(1, Math.min(5000, Number(cfg.maxPlayers) || 200));
-    const rollSeconds = Math.max(1, Math.min(15, Number(cfg.rollSeconds) || game.config.rollSeconds || 4.5));
+    const rollSeconds = Math.max(10, Math.min(20, Number(cfg.rollSeconds) || game.config.rollSeconds || 10));
     let autoRollSeconds = Math.max(0.3, Math.min(30, Number(cfg.autoRollSeconds) || game.config.autoRollSeconds || 9));
-    if (autoRollSeconds < rollSeconds + 3.5) autoRollSeconds = rollSeconds + 3.5;
     const requestedBet = Number(cfg.betPerTicket);
     const betPerTicket = Math.max(0, Number.isFinite(requestedBet) ? requestedBet : game.config.betPerTicket);
     const maxWinners = Math.max(0, Number(cfg.maxWinners) || 0);
     if (pendingPhysicsDraw) { clearTimeout(pendingPhysicsDraw.timer); pendingPhysicsDraw = null; }
+    clearTimeout(autoNextTimer);
+    autoNextTimer = null;
+    autoAwaitingLanding = null;
+    lastLandedBall = null;
     rolling = false;
     autoRunning = false;
     setRulesVisible(false);
@@ -1189,6 +1208,10 @@ stateMod.syncTicketMap();
 
   socket.on('game:new', () => {
     if (pendingPhysicsDraw) { clearTimeout(pendingPhysicsDraw.timer); pendingPhysicsDraw = null; }
+    clearTimeout(autoNextTimer);
+    autoNextTimer = null;
+    autoAwaitingLanding = null;
+    lastLandedBall = null;
     rolling = false;
     autoRunning = false;
     setRulesVisible(false);
@@ -1226,6 +1249,10 @@ stateMod.syncTicketMap();
     const saved = isRoundComplete() ? (wasSettled || settleGame()) : false;
     const savedGameId = game.id;
     if (pendingPhysicsDraw) { clearTimeout(pendingPhysicsDraw.timer); pendingPhysicsDraw = null; }
+    clearTimeout(autoNextTimer);
+    autoNextTimer = null;
+    autoAwaitingLanding = null;
+    lastLandedBall = null;
     rolling = false;
     autoRunning = false;
     setRulesVisible(false);
@@ -1270,6 +1297,17 @@ stateMod.syncTicketMap();
     commitDraw(num, snapshot, onDone);
   });
 
+  socket.on('draw:landed', ({ number, gameId } = {}) => {
+    const landedNumber = Number(number);
+    if (!Number.isInteger(landedNumber) || gameId !== game.id) return;
+    lastLandedBall = { number: landedNumber, gameId };
+    if (autoAwaitingLanding
+      && autoAwaitingLanding.number === landedNumber
+      && autoAwaitingLanding.gameId === gameId) {
+      scheduleNextAutoDraw();
+    }
+  });
+
   socket.on('auto:start', () => {
     if (game.maxWinnersReached) {
       io.emit('draw:error', { message: 'Đã đạt số người KINH tối đa của ván này.' });
@@ -1280,6 +1318,7 @@ stateMod.syncTicketMap();
       return;
     }
     autoRunning = true;
+    lastLandedBall = null;
     roundStartWinners = game.winners.length;
     io.emit('auto:state', { running: true, round: roundStartWinners + 1 });
     nextAutoDraw();
@@ -1288,6 +1327,9 @@ stateMod.syncTicketMap();
   socket.on('auto:stop', () => {
     if (!autoRunning) return;
     autoRunning = false;
+    clearTimeout(autoNextTimer);
+    autoNextTimer = null;
+    autoAwaitingLanding = null;
     io.emit('auto:state', { running: false });
     io.emit('auto:stopped', Object.assign(buildRoundSummary(), { cancelled: true }));
   });
@@ -1808,6 +1850,23 @@ stateMod.syncTicketMap();
       emitHostState();
     }
   });
+});
+
+/* ---------------- Dynamic TTS proxy (VieNeu) ---------------- */
+app.get('/api/tts', async (req, res) => {
+  const text = String(req.query.text || '').trim();
+  if (!text) return res.status(400).send('missing text');
+  const base = process.env.TTS_SERVICE_URL || 'http://127.0.0.1:5000';
+  try {
+    const upstream = await fetch(`${base}/tts?text=${encodeURIComponent(text)}`);
+    if (!upstream.ok) return res.status(502).send('tts service error');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buf);
+  } catch (e) {
+    res.status(503).send('tts service unavailable');
+  }
 });
 
 /* ---------------- Static ---------------- */

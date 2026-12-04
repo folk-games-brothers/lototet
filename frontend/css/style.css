@@ -211,7 +211,7 @@ body::before {
 .main-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .main-actions .btn-primary { grid-column: auto; font-size: 18px; padding: 16px 10px; }
 .main-actions .btn-ghost { font-size: 15px; padding: 16px 10px; }
-.toggle-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .toggle-grid .btn { font-size: 12px; padding: 12px 6px; flex-direction: column; gap: 6px; min-height: 76px; }
 .manage-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .manage-grid .btn { font-size: 13px; padding: 14px 8px; }

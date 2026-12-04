@@ -127,7 +127,7 @@ const Physics = (() => {
   // Trạng thái quay: chỉ bật gió/đảo bi khi isSpinning === true.
   let isSpinning = false;
   let spinEndTime = 0;          // Date.now() + spinDuration, auto-stop trong beforeUpdate
-  let spinDuration = 3800;      // mặc định 3.5 - 4 giây / lượt
+  let spinDuration = 10000;     // tối thiểu 10 giây / lượt
   let spinDecelUntil = 0;       // giảm tốc vòng quay về 0 trong 1 giây
   let brakeUntil = 0;           // tăng frictionAir trong 1.5 giây rồi trả lại
   let spinTimer = null;
@@ -373,7 +373,7 @@ const Physics = (() => {
     // Tự ngắt theo thời gian ngay trong vòng lặp beforeUpdate.
     if (isSpinning && spinEndTime && Date.now() >= spinEndTime) stopSpin();
 
-    if (gateOpenAt && rolling && !resultSent && engine.timing.timestamp >= gateOpenAt) {
+    if (gateOpenAt && rolling && !resultSent && !isSpinning && engine.timing.timestamp >= gateOpenAt) {
       gateOpenAt = 0;
       Body.setPosition(gate, { x: GATE_OPEN.x, y: GATE_OPEN.y });
       let best = null, bestD = Infinity;
@@ -428,11 +428,7 @@ const Physics = (() => {
     Body.setPosition(ball, { x: CAGE.x, y: CAGE.y - CAGE.r - 2 });
     rollingBall = { ball, number, slot, t: 0, targetX, dropPoint };
     settleUntil = performance.now() + 900;
-    // Giai đoạn 1 & 2 kết thúc TRƯỚC khi Bot đọc số (draw:result đi cùng lúc này).
-    LotoAudio.stopTumble();
-    // Giai đoạn 3: tiếng lăn rỗng đúng bằng thời gian bi đi ống + ray tới cửa thả.
-    LotoAudio.startPipeRoll(ROLL_MS * 0.78);
-    socket.emit('draw:physics-result', { number, gameId: currentGameId });
+    // Đã tắt toàn bộ âm thanh lồng cầu; chỉ giữ bot đọc số.
   }
 
   // Cửa thả tại tâm cột: mở khi bi đang đi qua ray tới cột đích.
@@ -478,9 +474,11 @@ const Physics = (() => {
     Body.setVelocity(rollingBall.ball, { x: 0, y: 0 });
     Body.setAngularVelocity(rollingBall.ball, rollingBall.ball.angularVelocity * 0.9);
     if (k >= 1) {
-      // Giai đoạn 4: bi chạm đỉnh chồng bi trong cột -> "cộp" + nảy phụ.
-      LotoAudio.trayDrop();
+      // Đã tắt âm thanh cộp/nảy phụ.
       slotBalls[rollingBall.slot].push(rollingBall.number);
+      // Chỉ chốt kết quả sau khi bi đã thực sự nằm trong khay.
+      socket.emit('draw:physics-result', { number: rollingBall.number, gameId: currentGameId });
+      socket.emit('draw:landed', { number: rollingBall.number, gameId: currentGameId });
       Composite.remove(engine.world, rollingBall.ball);
       balls.delete(rollingBall.number);
       rollingBall = null;
@@ -854,12 +852,12 @@ const Physics = (() => {
       const key = `${min}:${max}`;
       if (key !== rangeKey) { rangeKey = key; clearBalls(); addBalls(min, max, []); }
       // Khớp nhịp quay với cài đặt "Thời gian quay (giây)" của Admin.
-      const rollMs = Math.max(1200, Math.min(8000, Number(durationMs) || 3000));
+      const rollMs = Math.max(10000, Math.min(20000, Number(durationMs) || 10000));
       // Dọn mọi timer quay cũ trước khi bắt đầu lượt mới (tránh chồng lặp vĩnh viễn).
       clearSpinTimers();
       balls.forEach((ball) => { ball.frictionAir = 0.015; });
-      ROLL_MS = Math.round(rollMs * 0.78);
-      spinDuration = Math.max(3500, Math.min(4000, Number(durationMs) || 3800));
+      ROLL_MS = Math.max(2200, Math.min(3200, Math.round(rollMs * 0.3)));
+      spinDuration = rollMs;
       spinEndTime = Date.now() + spinDuration;
       rolling = true;
       isSpinning = true;
@@ -873,9 +871,7 @@ const Physics = (() => {
       Body.setPosition(gate, { x: GATE_CLOSED.x, y: GATE_CLOSED.y });
       // Cổ ống chỉ mở sau khi chú Dê Lửa hát xong vè (hoặc fallback timeout).
       gateOpenAt = 0;
-      // Giai đoạn 1 & 2: gió quạt + banh va đập trong lồng.
-      LotoAudio.startFan(rollMs);
-      LotoAudio.startClacks(rollMs);
+      // Đã tắt âm thanh gió quạt + banh va đập trong lồng theo yêu cầu.
       if (window.LotoMascot && typeof window.LotoMascot.onDrawStart === 'function') {
         window.LotoMascot.onDrawStart(rollMs, () => {
           if (rolling && !resultSent) gateOpenAt = engine.timing.timestamp + 100;
@@ -895,7 +891,6 @@ const Physics = (() => {
       rolling = false;
       resultSent = false;
       settleUntil = 0;
-      LotoAudio.stopAll();
       balls.forEach((ball) => { ball.frictionAir = 0.015; });
       if (rollingBall) { Composite.remove(engine.world, rollingBall.ball); rollingBall = null; }
       if (gate) Body.setPosition(gate, { x: GATE_CLOSED.x, y: GATE_CLOSED.y });
@@ -1097,8 +1092,7 @@ function showLastDraw(number) {
   void ball.offsetWidth;
   ball.classList.add('is-new');
   wrap.classList.add('is-live');
-  // Giai đoạn 4: "ting" êm tai đúng lúc ô Số vừa xổ phóng to.
-  LotoAudio.revealTing();
+  // Đã tắt âm thanh ting.
 }
 
 function resetLastDraw() {
@@ -1171,6 +1165,8 @@ socket.on('draw:rolling', ({ min, max, mode, duration, gameId } = {}) => {
   if (mode === 'physics') {
     Physics.startRoll(min || 1, max || 90, gameId, duration);
   }
+  // Khi bắt đầu chơi, chuyển từ nhạc Tết chờ sang beatloto.
+  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playGame();
 });
 socket.on('draw:result', ({ number } = {}) => {
   // Công bố số từ server là mốc dừng dứt khoát: tắt gió, bắt đầu hãm ngay.
@@ -1201,6 +1197,7 @@ socket.on('kinh:clear', () => {
   hideKinhOverlay();
 });
 socket.on('game:limit-reached', ({ winners, prizePerWinner }) => {
+  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.pause();
   showKinhOverlay(winners, prizePerWinner);
   if (window.LotoMascot && typeof window.LotoMascot.onKinh === 'function') {
     window.LotoMascot.onKinh(winners);
@@ -1224,11 +1221,14 @@ socket.on('game:reset', (payload) => {
   if (window.LotoMascot && typeof window.LotoMascot.onGameReset === 'function') {
     window.LotoMascot.onGameReset();
   }
+  // Quay lại nhạc chờ sau khi Admin bắt đầu ván mới.
+  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playWaiting();
   renderTvPlayers([]);
   Physics.reset(payload && payload.config && payload.config.minNumber || 1,
     payload && payload.config && payload.config.maxNumber || 90);
 });
 socket.on('game:finished', ({ winners, prizePerWinner }) => {
+  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.pause();
   if (winners && winners.length) showKinhOverlay(winners, prizePerWinner);
 });
 
@@ -1252,6 +1252,8 @@ socket.on('sfx:state', ({ enabled } = {}) => syncSfxState(enabled));
   const hint = $('tvAudioHint');
   const unlock = () => {
     if (LotoAudio && typeof LotoAudio.unlock === 'function') LotoAudio.unlock();
+    // Trình duyệt cho phép phát sau tương tác đầu tiên; bắt đầu nhạc chờ.
+    if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playWaiting();
     if (hint) hint.classList.add('hidden');
     document.removeEventListener('click', unlock, true);
     document.removeEventListener('keydown', unlock, true);

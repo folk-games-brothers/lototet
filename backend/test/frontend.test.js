@@ -139,9 +139,9 @@ test('admin control panel: main actions + single next-round button, 4 TV/audio t
 
   // Exactly 4 equal TV/audio toggles.
   const toggles = html.slice(html.indexOf('class="toggle-grid"'), html.indexOf('Cài đặt'));
-  for (const id of ['btnRules', 'btnLeaderboard', 'btnBot', 'btnBotStyle', 'btnSfx']) assert.match(toggles, new RegExp(`id="${id}"`));
-  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 5);
-  assert.match(css, /\.toggle-grid\s*\{[^}]*repeat\(5, 1fr\)/);
+  for (const id of ['btnRules', 'btnLeaderboard']) assert.match(toggles, new RegExp(`id="${id}"`));
+  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 2);
+  assert.match(css, /\.toggle-grid\s*\{[^}]*repeat\(2, 1fr\)/);
 
   // No "Phản hồi" tab: bottom-right is a plain LỊCH SỬ VÁN panel.
   assert.doesNotMatch(html, /Phản hồi/);
@@ -557,7 +557,7 @@ test('TV mascot Dê Lửa Đinh Mùi 2027: inline SVG, four expressions, speech 
   assert.match(tv, /LotoMascot\.onKinh/);
   assert.match(tv, /LotoMascot\.onGameReset/);
   assert.match(tv, /LotoMascot\.applyState/);
-  assert.match(tvHtml, /<script src="\/js\/mascot\.js"><\/script>/);
+  assert.match(tvHtml, /<script src="\/js\/mascot\.js(\?[^"]*)?"><\/script>/);
 });
 
 test('TV sound effects: Web Audio engine, four stages, stage hooks, autoplay unlock and toggle', () => {
@@ -587,7 +587,7 @@ test('TV sound effects: Web Audio engine, four stages, stage hooks, autoplay unl
   assert.match(audio, /ctx\.state === 'suspended'/);
   assert.match(tvHtml, /id="tvAudioHint"/);
   assert.match(tvHtml, /Chạm vào màn hình để kích hoạt loa TV/);
-  assert.match(tvHtml, /<script src="\/js\/audio\.js"><\/script>/);
+  assert.match(tvHtml, /<script src="\/js\/audio\.js(\?[^"]*)?"><\/script>/);
   assert.match(tvCss, /\.tv-audio-hint/);
   assert.match(tv, /syncSfxState\(enabled\)/);
   assert.match(tv, /LotoAudio\.setEnabled/);
@@ -595,14 +595,16 @@ test('TV sound effects: Web Audio engine, four stages, stage hooks, autoplay unl
 
   // Stage hooks wired to the exact animation milestones.
   assert.match(tv, /Physics\.startRoll\(min \|\| 1, max \|\| 90, gameId, duration\)/);
-  assert.match(tv, /LotoAudio\.startFan\(rollMs\)/);
-  assert.match(tv, /LotoAudio\.startClacks\(rollMs\)/);
-  assert.match(tv, /LotoAudio\.stopTumble\(\)/);
-  assert.match(tv, /LotoAudio\.startPipeRoll\(ROLL_MS \* 0\.78\)/);
-  assert.match(tv, /LotoAudio\.trayDrop\(\)/);
-  assert.match(tv, /LotoAudio\.revealTing\(\)/);
-  assert.match(tv, /LotoAudio\.stopAll\(\)/);
-  assert.match(tv, /ROLL_MS = Math\.round\(rollMs \* 0\.78\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.startFan\(rollMs\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.startClacks\(rollMs\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.stopTumble\(\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.startPipeRoll\(/);
+  assert.doesNotMatch(tv, /LotoAudio\.trayDrop\(\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.revealTing\(\)/);
+  assert.doesNotMatch(tv, /LotoAudio\.stopAll\(\)/);
+  assert.match(tv, /spinDuration = rollMs/);
+  assert.match(tv, /!isSpinning && engine\.timing\.timestamp >= gateOpenAt/);
+  assert.match(tv, /socket\.emit\('draw:physics-result', \{ number: rollingBall\.number/);
   // Bot voice starts only after fan/clack fade-out completes.
   assert.match(host, /setTimeout\(\(\) => speakText\(announcement\.text, announcement\), 180\)/);
 });
@@ -618,13 +620,13 @@ test('round settings: two ticket fields, real defaults, auto-save, in-round lock
   assert.match(html, /id="cfgMaxPlayers"[^>]*value="200"/);
   assert.match(html, /Tối đa vé mỗi người/);
   assert.match(html, /id="cfgMaxPerPlayer"[^>]*value="3"/);
-  assert.match(html, /id="cfgRoll"[^>]*value="4\.5"/);
+  assert.match(html, /id="cfgRoll"[^>]*min="10"[^>]*value="10"/);
   assert.match(html, /id="cfgAutoRoll"[^>]*value="9"/);
   assert.match(html, /id="cfgBet"[^>]*value="5000"/);
   assert.match(html, /id="cfgMaxWinners"[^>]*value="2"/);
   assert.match(server, /maxTicketsPerPlayer: 3/);
   assert.match(server, /maxWinners: 2/);
-  assert.match(server, /rollSeconds: 4\.5/);
+  assert.match(server, /rollSeconds: 10/);
   assert.match(server, /autoRollSeconds: 9/);
 
   // Auto-save on blur/Enter with a fading "✓ Đã lưu" indicator.
@@ -643,12 +645,13 @@ test('round settings: two ticket fields, real defaults, auto-save, in-round lock
   assert.match(css, /\.field\.is-locked input \{[^}]*cursor: not-allowed/);
   assert.match(server, /const LOCKED_FIELDS = gameEngine\.lockedSettingFields\(\);/);
 
-  // autoRoll >= roll + 3.5 and bot speech cadence >= 2.5s.
-  assert.match(host, /value < roll \+ 3\.5/);
-  assert.match(server, /game\.config\.autoRollSeconds < game\.config\.rollSeconds \+ 3\.5/);
+  // Auto-roll countdown is a separate pause that starts after the ball lands.
+  assert.doesNotMatch(host, /value < roll \+ 3\.5/);
+  assert.doesNotMatch(server, /game\.config\.autoRollSeconds < game\.config\.rollSeconds \+ 3\.5/);
   assert.match(host, /socket\.emit\('bot:state'/);
   assert.match(server, /socket\.on\('bot:state'/);
-  assert.match(server, /botEnabled \? 2500 : 400/);
+  assert.match(server, /socket\.on\('draw:landed'/);
+  assert.match(server, /scheduleNextAutoDraw\(\)/);
 });
 
 test('Kinh progress keeps auto draw running; full limit settles, pays and opens TV honour board', () => {
@@ -663,7 +666,8 @@ test('Kinh progress keeps auto draw running; full limit settles, pays and opens 
   assert.match(server, /io\.emit\('kinh:progress'/);
   assert.match(server, /Đang tiếp tục xổ/);
   assert.match(server, /const reached = limit > 0 \? game\.winners\.length >= limit : game\.winners\.length > 0/);
-  assert.match(server, /setTimeout\(nextAutoDraw, botEnabled \? 2500 : 400\)/);
+  assert.match(server, /socket\.on\('draw:landed'/);
+  assert.match(tv, /socket\.emit\('draw:landed'/);
   assert.match(server, /io\.emit\('game:limit-reached'/);
   assert.match(server, /if \(settleGame\(\)\)/);
   const gameEngineForKinh = fs.readFileSync(path.join(frontend, '../backend/src/game-engine.js'), 'utf8');
