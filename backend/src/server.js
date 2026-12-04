@@ -752,9 +752,9 @@ function doDraw(manualNumber, onDone, durationOverride) {
     if (!hasAvailable) { io.emit('draw:error', { message: 'Đã xổ hết các số!' }); return; }
   }
 
-  // Explicit-number/manual draws remain immediate; the normal cage draw runs at least 10s.
+  // Explicit-number/manual draws stay short; normal cage draws run for at least 10s.
   const duration = manual
-    ? Math.max(300, Math.min(20000, Number(durationOverride) || 300))
+    ? Math.max(1000, Math.min(20000, Number(durationOverride) || 1000))
     : Math.max(10000, Math.min(20000, (Number(cfg.rollSeconds) || 10) * 1000));
   const snapshot = game;              // nếu đổi ván trong lúc quay thì bỏ kết quả cũ
   rolling = true;
