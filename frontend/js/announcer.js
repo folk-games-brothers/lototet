@@ -48,7 +48,109 @@
     };
   }
 
-  const api = { numberToVietnamese, numberCallout, styles: styles.map(({ id, label, rate, pitch }) => ({ id, label, rate, pitch })), announcement };
+
+  /* ---------- Nhạc Tết chờ lượt + auto-ducking ---------- */
+  const drum = {
+    audio: null,
+    gameAudio: null,
+    activeTrack: null,
+    playing: false,
+    volume: 0.35,
+    ducked: false,
+    init() {
+      if (this.audio) return this.audio;
+      if (!root.Audio) return null;
+      this.audio = new root.Audio('/audio/bgm/beatloto_background.mp3?v=1');
+      this.audio.loop = true;
+      this.audio.volume = this.volume;
+      return this.audio;
+    },
+    initGameAudio() {
+      if (this.gameAudio) return this.gameAudio;
+      if (!root.Audio) return null;
+      this.gameAudio = new root.Audio('/audio/bgm/beatloto_playing.mp3?v=1');
+      this.gameAudio.loop = true;
+      this.gameAudio.volume = this.volume;
+      return this.gameAudio;
+    },
+    playTrack(a, trackName) {
+      if (!a) return;
+      const other = trackName === 'game' ? this.audio : this.gameAudio;
+      if (other) other.pause();
+      if (this.activeTrack !== trackName && Number.isFinite(a.duration)) a.currentTime = 0;
+      this.activeTrack = trackName;
+      this.applyVolume();
+      const p = a.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => { this.playing = true; }).catch(() => { this.playing = false; });
+      } else {
+        this.playing = true;
+      }
+    },
+    play() { this.playWaiting(); },
+    playWaiting() { this.playTrack(this.init(), 'waiting'); },
+    playGame() { this.playTrack(this.initGameAudio(), 'game'); },
+    pause() {
+      if (this.audio) this.audio.pause();
+      if (this.gameAudio) this.gameAudio.pause();
+      this.playing = false;
+      this.activeTrack = null;
+    },
+    applyVolume() {
+      const active = this.activeTrack === 'game' ? this.gameAudio : this.audio;
+      if (!active) return;
+      active.volume = this.ducked
+        ? (this.activeTrack === 'game' ? 0.25 : 0.12)
+        : this.volume;
+    },
+    duck() { this.ducked = true; this.applyVolume(); },
+    unduck() { this.ducked = false; this.applyVolume(); },
+  };
+
+  function testNumber04() {
+    drum.duck();
+    const text = 'Chốt số bốn!';
+    if (root.fetch && root.LotoAudio && typeof root.LotoAudio.ensureContext === 'function') {
+      const ctx = root.LotoAudio.ensureContext();
+      if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') { try { ctx.resume(); } catch (e) {} }
+      root.fetch('/api/tts?text=' + encodeURIComponent(text))
+        .then((res) => { if (!res.ok) throw new Error('tts'); return res.arrayBuffer(); })
+        .then((buf) => (ctx ? ctx.decodeAudioData(buf) : Promise.reject(new Error('no ctx'))))
+        .then((audioBuffer) => {
+          if (!audioBuffer) return;
+          const source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          const gain = ctx.createGain();
+          gain.gain.value = 1.8;
+          source.connect(gain);
+          const dest = (root.LotoAudio && root.LotoAudio.master) ? root.LotoAudio.master : ctx.destination;
+          gain.connect(dest);
+          source.onended = () => drum.unduck();
+          source.start(0);
+        })
+        .catch(() => {
+          if ('speechSynthesis' in root) {
+            const u = new root.SpeechSynthesisUtterance(text);
+            u.lang = 'vi-VN';
+            u.onend = () => drum.unduck();
+            u.onerror = () => drum.unduck();
+            root.speechSynthesis.speak(u);
+          } else {
+            setTimeout(() => drum.unduck(), 1500);
+          }
+        });
+    } else if ('speechSynthesis' in root) {
+      const u = new root.SpeechSynthesisUtterance(text);
+      u.lang = 'vi-VN';
+      u.onend = () => drum.unduck();
+      u.onerror = () => drum.unduck();
+      root.speechSynthesis.speak(u);
+    } else {
+      setTimeout(() => drum.unduck(), 1500);
+    }
+  }
+
+  const api = { numberToVietnamese, numberCallout, styles: styles.map(({ id, label, rate, pitch }) => ({ id, label, rate, pitch })), announcement, drum, testNumber04 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.LotoAnnouncer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

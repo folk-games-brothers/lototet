@@ -38,8 +38,10 @@
     state: 'normal',
     queue: [],
     current: null,
+    currentAudio: null,
+    currentAbort: null,
     isSpeaking: false,
-    botEnabled: false,
+    botEnabled: true,
     announcerStyle: 0,
     playerCount: 0,
     knownPlayers: new Set(),
@@ -73,17 +75,85 @@
     if (mascot.root) mascot.root.classList.toggle('is-speaking', !!on);
   }
 
-  function speakNow(text, priority, onEnd) {
+  function speakNow(text, priority, onEnd, audioUrl) {
     mascot.isSpeaking = true;
     setBubble(text);
     lipSync(true);
+    if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
     const finish = () => {
       lipSync(false);
       mascot.isSpeaking = false;
       mascot.current = null;
+      mascot.currentAudio = null;
+      if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
+      if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.unduck();
       if (typeof onEnd === 'function') onEnd();
       processQueue();
     };
+    // Tổng hợp động qua VieNeu service (ưu tiên), phát bằng Web Audio để tránh autoplay block.
+    if (mascot.botEnabled && root.LotoAudio && typeof root.LotoAudio.ensureContext === 'function') {
+      const ctx = root.LotoAudio.ensureContext();
+      if (!ctx) {
+        // fallback TTS
+      } else {
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') { try { ctx.resume(); } catch (e) {} }
+        const controller = new root.AbortController();
+        mascot.currentAbort = controller;
+        if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
+        if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
+        root.fetch('/api/tts?text=' + encodeURIComponent(text), { signal: controller.signal })
+          .then((res) => {
+            if (!res.ok) throw new Error('tts http ' + res.status);
+            return res.arrayBuffer();
+          })
+          .then((buf) => {
+            if (controller.signal.aborted) return;
+            return ctx.decodeAudioData(buf);
+          })
+          .then((audioBuffer) => {
+            if (!audioBuffer || controller.signal.aborted) return;
+            const source = ctx.createBufferSource();
+            source.buffer = audioBuffer;
+            const gain = ctx.createGain();
+            gain.gain.value = 1.8;
+            source.connect(gain);
+            const dest = (root.LotoAudio && root.LotoAudio.master) ? root.LotoAudio.master : ctx.destination;
+            gain.connect(dest);
+            mascot.currentAudio = source;
+            source.onended = () => {
+              mascot.currentAudio = null;
+              mascot.currentAbort = null;
+              if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
+              finish();
+            };
+            source.start(0);
+          })
+          .catch((err) => {
+            if (controller.signal.aborted) return;
+            mascot.currentAbort = null;
+            if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
+            // Fallback TTS
+            if (mascot.botEnabled && 'speechSynthesis' in root) {
+              try { root.speechSynthesis.cancel(); } catch (e) {}
+              const u = new root.SpeechSynthesisUtterance(text);
+              u.lang = 'vi-VN';
+              u.rate = 0.95;
+              u.pitch = 1.05;
+              u.onend = finish;
+              u.onerror = finish;
+              mascot.current = u;
+              if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
+              if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
+              root.speechSynthesis.speak(u);
+            } else {
+              clearFallbacks();
+              const ms = Math.max(900, text.length * 58);
+              mascot.fallbackTimers.push(setTimeout(finish, ms));
+            }
+          });
+        return;
+      }
+    }
     if (mascot.botEnabled && 'speechSynthesis' in root) {
       try { root.speechSynthesis.cancel(); } catch (e) {}
       const u = new root.SpeechSynthesisUtterance(text);
@@ -93,6 +163,7 @@
       u.onend = finish;
       u.onerror = finish;
       mascot.current = u;
+      if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
       root.speechSynthesis.speak(u);
     } else {
       // Bot tắt: vẫn hiện chữ, thời lượng theo số ký tự.
@@ -105,20 +176,28 @@
   function processQueue() {
     if (mascot.isSpeaking || !mascot.queue.length) return;
     const item = mascot.queue.shift();
-    speakNow(item.text, item.priority, item.onEnd);
+    speakNow(item.text, item.priority, item.onEnd, item.audioUrl);
   }
 
-  function enqueue(text, priority, onEnd) {
+  function enqueue(text, priority, onEnd, audioUrl) {
     if (priority === PRIORITY.HIGH) {
       // Mức 1: ngắt ngay câu đang nói dở.
       if (mascot.current && 'speechSynthesis' in root) {
         try { root.speechSynthesis.cancel(); } catch (e) {}
       }
+      if (mascot.currentAudio) {
+        try { mascot.currentAudio.pause(); } catch (e) {}
+        mascot.currentAudio = null;
+      }
+      if (mascot.currentAbort) {
+        try { mascot.currentAbort.abort(); } catch (e) {}
+        mascot.currentAbort = null;
+      }
       mascot.queue = mascot.queue.filter((q) => q.priority !== PRIORITY.HIGH);
-      speakNow(text, priority, onEnd);
+      speakNow(text, priority, onEnd, audioUrl);
       return;
     }
-    mascot.queue.push({ text, priority, onEnd });
+    mascot.queue.push({ text, priority, onEnd, audioUrl });
     mascot.queue.sort((a, b) => a.priority - b.priority);
     processQueue();
   }
@@ -248,7 +327,8 @@
 
   function applyState(s) {
     if (!s) return;
-    mascot.botEnabled = !!(s.botEnabled);
+    // Bot voice is a fixed game behavior, not an admin-controlled setting.
+    mascot.botEnabled = true;
     mascot.announcerStyle = Number(s.announcerStyle) || 0;
     const participants = s.participants || s.players || [];
     detectNewPlayers(participants);
@@ -258,7 +338,7 @@
   root.LotoMascot = {
     init, applyState, setState, enqueue,
     onDrawStart, onNumberRevealed, onNearKinh, onKinh, onGameReset,
-    setBotEnabled: (v) => { mascot.botEnabled = !!v; },
+    setBotEnabled: () => { mascot.botEnabled = true; },
   };
 
   // Tự khởi tạo khi DOM sẵn sàng.

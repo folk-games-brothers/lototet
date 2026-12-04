@@ -22,7 +22,7 @@ function renderIfChanged(key, signature) {
   renderCache[key] = signature;
   return true;
 }
-let botEnabled = false;
+let botEnabled = true;
 let sfxEnabled = true;
 const announcerStyles = window.LotoAnnouncer.styles;
 let announcerStyleIndex = 0;
@@ -96,21 +96,6 @@ function saveConfigField(key) {
   if (!Number.isFinite(value) || value < 0) {
     toast('Giá trị không hợp lệ.');
     return;
-  }
-  // Ràng buộc nhịp quay: autoRoll >= roll + 1.
-  if (key === 'rollSeconds') {
-    const auto = Number($('cfgAutoRoll').value);
-    if (Number.isFinite(auto) && auto < value + 3.5) {
-      $('cfgAutoRoll').value = String(value + 3.5);
-      toast('Quay tự động tự động chỉnh thành ' + (value + 3.5) + 's (lớn hơn thời gian quay 3.5s).');
-    }
-  } else if (key === 'autoRollSeconds') {
-    const roll = Number($('cfgRoll').value);
-    if (Number.isFinite(roll) && value < roll + 3.5) {
-      input.value = String(roll + 3.5);
-      toast('Quay tự động phải lớn hơn thời gian quay ít nhất 3.5 giây.');
-      return;
-    }
   }
   socket.emit('settings:update', { [key]: input.value });
   flashSaved();
@@ -278,9 +263,7 @@ function speakText(text, { rate = 0.95, pitch = 1.05 } = {}) {
   } catch (e) {}
 }
 function setBot(enabled) {
-  botEnabled = enabled;
-  const btn = $('btnBot');
-  if (btn) setBtnLabel('btnBot', enabled ? 'Bot đọc số: Bật' : 'Bot đọc số: Tắt');
+  botEnabled = !!enabled;
   // Server giữ nhịp tự xổ >= 2.5s để giọng đọc kịp phát.
   socket.emit('bot:state', { enabled: botEnabled });
 }
@@ -521,18 +504,9 @@ if (btnKickAll) btnKickAll.addEventListener('click', () => {
   if (!confirm('Kick TẤT CẢ người chơi và xoá dữ liệu vé của họ?')) return;
   socket.emit('admin:kick-all');
 });
-if (btnBot) btnBot.addEventListener('click', () => setBot(!botEnabled));
-const btnSfx = $('btnSfx');
-if (btnSfx) btnSfx.addEventListener('click', () => {
-  sfxEnabled = !sfxEnabled;
-  setBtnLabel('btnSfx', sfxEnabled ? 'Âm thanh lồng cầu: Bật' : 'Âm thanh lồng cầu: Tắt');
-  socket.emit('sfx:state', { enabled: sfxEnabled });
-});
-$('btnBotStyle').addEventListener('click', () => {
-  announcerStyleIndex = (announcerStyleIndex + 1) % announcerStyles.length;
-  setBtnLabel('btnBotStyle', `Kiểu đọc: ${announcerStyles[announcerStyleIndex].label}`);
-  socket.emit('announcer:style', { index: announcerStyleIndex });
-});
+// Bot đọc số luôn bật theo yêu cầu.
+// Đã bỏ toggle âm thanh lồng cầu theo yêu cầu; chỉ giữ bot đọc số.
+// Đã bỏ chức năng kiểu đọc theo yêu cầu.
 
 socket.on('player:waiting', ({ message }) => {
   toast(message || 'Bạn đang ở hàng chờ.');
@@ -557,7 +531,6 @@ socket.on('admin:authenticated', () => {
   $('adminPassword').value = '';
   socket.emit('host:register');
   socket.emit('bot:state', { enabled: botEnabled });
-  socket.emit('sfx:state', { enabled: sfxEnabled });
 });
 socket.on('admin:login-failed', ({ message }) => {
   $('adminLoginError').textContent = message || 'Đăng nhập thất bại.';
@@ -592,8 +565,6 @@ socket.on('host:state', (s) => {
   setBtnLabel('btnLeaderboard', state.leaderboardVisible
     ? 'Ẩn bảng xếp hạng TV'
     : 'Hiện bảng xếp hạng TV');
-  if (typeof state.sfxEnabled === 'boolean') sfxEnabled = state.sfxEnabled;
-  setBtnLabel('btnSfx', sfxEnabled ? 'Âm thanh lồng cầu: Bật' : 'Âm thanh lồng cầu: Tắt');
   autoCollapseConfig(); // ván đã bắt đầu -> thu gọn ô cài đặt cho thoáng
   renderAll();
 });
@@ -612,7 +583,6 @@ socket.on('draw:result', ({ number }) => {
   // chờ fade-out đó xong rồi mới để Bot đọc số để giọng luôn rõ.
   setTimeout(() => speakText(announcement.text, announcement), 180);
   stopRoll();
-  beep('draw');
 });
 
 socket.on('draw:error', ({ message }) => {
@@ -626,7 +596,6 @@ socket.on('host:kinh', ({ winners, latest }) => {
   latest.forEach((w) => {
     toast(`🎉 ${w.name} KINH hàng ${w.row} (thứ ${w.position})!`);
   });
-  beep('kinh');
 });
 
 socket.on('host:players', ({ players }) => {
