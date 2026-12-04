@@ -1,0 +1,72 @@
+name: PR - Integration and Concurrency Tests
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-concurrency-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  socketio-integration:
+    name: Integration - Socket.IO Server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+      - name: Run Socket.IO integration tests
+        run: npm run test:integration
+      - name: Publish test summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node backend/test/publish-test-summary.js "Integration - Socket.IO Server" test-results/socketio-integration.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: socketio-integration-junit-report
+          path: test-results/socketio-integration.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ticketing-concurrency:
+    name: Concurrency - Ticketing and Game State
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+      - name: Run ticketing concurrency tests
+        run: npm run test:concurrency
+      - name: Publish test summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node backend/test/publish-test-summary.js "Concurrency - Ticketing and Game State" test-results/ticketing-concurrency.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ticketing-concurrency-junit-report
+          path: test-results/ticketing-concurrency.xml
+          if-no-files-found: ignore
+          retention-days: 14

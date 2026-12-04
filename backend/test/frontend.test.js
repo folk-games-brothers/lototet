@@ -180,16 +180,14 @@ test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboa
   const rootPkg = JSON.parse(fs.readFileSync(path.join(frontend, '..', 'package.json'), 'utf8'));
   const backendPkg = JSON.parse(fs.readFileSync(path.join(frontend, '..', 'backend', 'package.json'), 'utf8'));
 
-  assert.match(uiServer, /require\('node:test'\)/);
-  assert.match(uiServer, /const \{ run \} = require\('node:test'\)/);
   assert.match(uiServer, /text\/event-stream/);
-  for (const type of ['test:start', 'test:pass', 'test:fail', 'test:diagnostic']) {
-    assert.ok(uiServer.includes(type));
-  }
-  assert.match(uiServer, /suite === 'load'/);
+  assert.match(uiServer, /suite !== 'load'/);
+  assert.match(uiServer, /Only local load testing is available/);
+  assert.match(uiServer, /isolated local server with temporary data/);
   assert.match(uiServer, /load:metrics/);
   assert.match(uiServer, /tempServer\.kill\('SIGTERM'\)/);
   assert.match(uiServer, /EADDRINUSE/);
+  assert.match(uiServer, /label: 'Local Load Test'/);
 
   assert.match(ioHelper, /__IO__:/);
   assert.match(serverTest, /logTestIO\(t,/);
@@ -197,7 +195,7 @@ test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboa
   assert.match(loadTest, /console\.log\('__IO__:'/);
 
   assert.match(dashboard, /dataset\.suiteId/);
-  assert.match(dashboard, /▶ CHẠY TEST/);
+  assert.match(dashboard, /RUN LOAD TEST/);
   assert.match(dashboard, /Đạt \(Pass\)/);
   assert.match(dashboard, /Lỗi \(Fail\)/);
   assert.match(dashboard, /EventSource/);
@@ -213,29 +211,16 @@ test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboa
   assert.match(cli, /ui-server\.js/);
 });
 
-test('dashboard v2: suite catalog, realtime percent stream, 2-column UI and fail highlighting', () => {
+test('local load dashboard exposes only isolated load testing', () => {
   const uiServer = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'ui-server.js'), 'utf8');
   const loadTest = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'load-test.js'), 'utf8');
   const dashboard = fs.readFileSync(path.join(frontend, 'test-dashboard.html'), 'utf8');
 
-  // /api/suites with all 7 groups and Vietnamese type labels.
+  // The local dashboard must not offer suites migrated to GitHub Actions.
   assert.match(uiServer, /\/api\/suites/);
   assert.match(uiServer, /SUITE_LIST/);
-  for (const id of ['all', 'regression', 'server', 'frontend', 'audio', 'concurrency', 'load']) {
-    assert.ok(uiServer.includes(`${id}: {`), `thiếu suite ${id}`);
-  }
-  assert.match(uiServer, /Unit \+ Integration \+ Regression \+ Smoke \+ Concurrency \+ Load Test/);
-  assert.match(uiServer, /Unit \+ Integration \+ Smoke \+ Regression/);
-  assert.match(uiServer, /Concurrency & Spike/);
-  assert.match(uiServer, /Load & Stress/);
-
-  // Realtime progress: enqueue counts total, pass/fail counts completed, capped at 99, done=100.
-  assert.match(uiServer, /test:enqueue/);
-  assert.match(uiServer, /total\+\+;\s*progress\(\)/);
-  assert.match(uiServer, /completed\+\+/);
-  assert.match(uiServer, /Math\.min\(99, Math\.round\(\(completed \/ Math\.max\(total, 1\)\) \* 100\)\)/);
-  assert.match(uiServer, /category: currentTestName \? categoryFor\(currentFile, currentTestName\) : null/);
-  assert.match(uiServer, /type: 'done'/);
+  assert.match(uiServer, /suite !== 'load'/);
+  assert.match(uiServer, /load: \{/);
 
   // Load stages + 150ms throttle + metrics keys.
   for (const stage of ['init', 'joined', 'locked', 'draw']) assert.ok(loadTest.includes(`stage: '${stage}'`));
@@ -244,19 +229,16 @@ test('dashboard v2: suite catalog, realtime percent stream, 2-column UI and fail
   assert.match(uiServer, /sendProgress\(100, 'Đối soát tiền giải'\)/);
   assert.match(uiServer, /avg: parsed\.lock\.avg, p95: parsed\.lock\.p95, p99: parsed\.lock\.p99/);
 
-  // Two-column layout + sidebar cards.
+  // Load dashboard stays available locally and bounds the requested load.
   assert.match(dashboard, /grid-template-columns:250px minmax\(0,1fr\)/);
-  assert.match(dashboard, /Tất cả bài test/);
-  assert.match(dashboard, /Nghiệp vụ & Tài chính/);
-  assert.match(dashboard, /Giao diện & Dê Lửa/);
-  assert.match(dashboard, /Âm thanh Lồng cầu/);
-  assert.match(dashboard, /Chống trùng vé \(Concurrency\)/);
-  assert.match(dashboard, /Chịu tải \(Load Test\)/);
-  assert.match(dashboard, /▶ CHẠY TEST/);
-  assert.match(dashboard, /Chạy tất cả/);
+  assert.match(dashboard, /Local Load Test/);
+  assert.match(dashboard, /RUN LOAD TEST/);
+  assert.doesNotMatch(dashboard, /Chạy tất cả/);
+  assert.doesNotMatch(dashboard, /Tất cả bài test/);
   assert.match(dashboard, /botPicker/);
   assert.match(dashboard, /data-bots="20"/);
   assert.match(dashboard, /data-bots="100"/);
+  assert.match(dashboard, /max="200"/);
   assert.doesNotMatch(dashboard, /CHỜ CHẠY/);
 
   // Immediate lock, spinner, status line, segmented tabs, expand all.

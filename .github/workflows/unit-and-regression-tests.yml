@@ -1,0 +1,85 @@
+name: PR - Unit and Static Regression Tests
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Unit/static regression suite to run
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - audio-unit
+          - frontend-static-regression
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audio-unit:
+    name: Unit - Audio Engine
+    if: github.event_name == 'pull_request' || inputs.suite == 'all' || inputs.suite == 'audio-unit'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+      - name: Run audio unit tests
+        run: npm run test:unit:audio
+      - name: Publish test summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node backend/test/publish-test-summary.js "Unit - Audio Engine" test-results/audio-unit.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-unit-junit-report
+          path: test-results/audio-unit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  frontend-static-regression:
+    name: Static Frontend Regression - Contracts
+    if: github.event_name == 'pull_request' || inputs.suite == 'all' || inputs.suite == 'frontend-static-regression'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+      - name: Run static frontend regression tests
+        run: npm run test:unit:frontend-regression
+      - name: Publish test summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node backend/test/publish-test-summary.js "Static Frontend Regression - Contracts" test-results/frontend-static-regression.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: frontend-static-regression-junit-report
+          path: test-results/frontend-static-regression.xml
+          if-no-files-found: ignore
+          retention-days: 14
