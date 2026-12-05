@@ -1,7 +1,7 @@
 /* ============================================================
    LÔ TÔ TẾT - Bot Con Dê Lửa "Đinh Mùi 2027"
    Nhân vật MC linh vật trên màn hình TV: biết cử động, hát hò vè và
-   đọc thoại tiếng Việt (Web Speech API vi-VN).
+   đọc thoại qua dịch vụ VieNeu với voice đã cấu hình.
    ============================================================ */
 (function exposeMascot(root) {
   'use strict';
@@ -132,39 +132,15 @@
             if (controller.signal.aborted) return;
             mascot.currentAbort = null;
             if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
-            // Fallback TTS
-            if (mascot.botEnabled && 'speechSynthesis' in root) {
-              try { root.speechSynthesis.cancel(); } catch (e) {}
-              const u = new root.SpeechSynthesisUtterance(text);
-              u.lang = 'vi-VN';
-              u.rate = 0.95;
-              u.pitch = 1.05;
-              u.onend = finish;
-              u.onerror = finish;
-              mascot.current = u;
-              if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
-              if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
-              root.speechSynthesis.speak(u);
-            } else {
-              clearFallbacks();
-              const ms = Math.max(900, text.length * 58);
-              mascot.fallbackTimers.push(setTimeout(finish, ms));
-            }
+            console.error('[VieNeu] Không phát được giọng đã cấu hình:', err);
+            finish();
           });
         return;
       }
     }
-    if (mascot.botEnabled && 'speechSynthesis' in root) {
-      try { root.speechSynthesis.cancel(); } catch (e) {}
-      const u = new root.SpeechSynthesisUtterance(text);
-      u.lang = 'vi-VN';
-      u.rate = 0.95;
-      u.pitch = 1.05;
-      u.onend = finish;
-      u.onerror = finish;
-      mascot.current = u;
-      if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
-      root.speechSynthesis.speak(u);
+    if (mascot.botEnabled) {
+      console.error('[VieNeu] Không có audio context; bỏ qua đọc bằng giọng trình duyệt.');
+      finish();
     } else {
       // Bot tắt: vẫn hiện chữ, thời lượng theo số ký tự.
       clearFallbacks();
@@ -182,9 +158,6 @@
   function enqueue(text, priority, onEnd, audioUrl) {
     if (priority === PRIORITY.HIGH) {
       // Mức 1: ngắt ngay câu đang nói dở.
-      if (mascot.current && 'speechSynthesis' in root) {
-        try { root.speechSynthesis.cancel(); } catch (e) {}
-      }
       if (mascot.currentAudio) {
         try { mascot.currentAudio.pause(); } catch (e) {}
         mascot.currentAudio = null;
@@ -260,7 +233,6 @@
     const ms = Math.max(600, (durationMs || 3000) + 1500);
     const fallback = setTimeout(() => {
       if (!mascot.isSpeaking) return;
-      try { if ('speechSynthesis' in root) root.speechSynthesis.cancel(); } catch (e) {}
       open();
     }, ms);
     mascot.fallbackTimers.push(fallback);

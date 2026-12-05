@@ -1,0 +1,52 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    init: true
+    environment:
+      PORT: "3000"
+      TTS_SERVICE_URL: http://vieneu:5001
+      DATA_DIR: /app/data
+      LOTO_PUBLIC_HOST: ${LOTO_PUBLIC_HOST:-}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      vieneu:
+        condition: service_healthy
+    restart: unless-stopped
+
+  vieneu:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.tts
+    init: true
+    environment:
+      HF_HOME: /models/huggingface
+      VIENEU_HOME: /voices
+      VIENEU_VOICE_REF_AUDIO: /voice-data/my_voice.wav
+    expose:
+      - "5001"
+    ports:
+      - "127.0.0.1:${TTS_PORT:-5001}:5001"
+    volumes:
+      - vieneu-models:/models
+      - "${VIENEU_HOME:-${HOME}/.vieneu}:/voices"
+      - ./voice-data:/voice-data:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    restart: unless-stopped
+
+volumes:
+  app-data:
+  vieneu-models:

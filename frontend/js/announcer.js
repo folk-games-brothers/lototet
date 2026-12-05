@@ -128,25 +128,13 @@
           source.onended = () => drum.unduck();
           source.start(0);
         })
-        .catch(() => {
-          if ('speechSynthesis' in root) {
-            const u = new root.SpeechSynthesisUtterance(text);
-            u.lang = 'vi-VN';
-            u.onend = () => drum.unduck();
-            u.onerror = () => drum.unduck();
-            root.speechSynthesis.speak(u);
-          } else {
-            setTimeout(() => drum.unduck(), 1500);
-          }
+        .catch((error) => {
+          console.error('[VieNeu] Không phát được giọng đã cấu hình:', error);
+          drum.unduck();
         });
-    } else if ('speechSynthesis' in root) {
-      const u = new root.SpeechSynthesisUtterance(text);
-      u.lang = 'vi-VN';
-      u.onend = () => drum.unduck();
-      u.onerror = () => drum.unduck();
-      root.speechSynthesis.speak(u);
     } else {
-      setTimeout(() => drum.unduck(), 1500);
+      console.error('[VieNeu] Không có audio context; không dùng giọng trình duyệt thay thế.');
+      drum.unduck();
     }
   }
 

@@ -2,14 +2,20 @@
 """Local VieNeu-TTS HTTP service for dynamic voice synthesis."""
 import os
 import tempfile
+from pathlib import Path
 
 from fastapi import FastAPI, Response
 from vieneu import Vieneu
 
 app = FastAPI()
 vieneu = Vieneu()
-# Reuse the voice enrolled from the user's recording.
-VOICE_NAME = "GiongCuaToi"
+# Enroll the user's local reference once at startup; keep the recording mounted
+# read-only and avoid writing it or derived voice data into the image.
+VOICE_NAME = os.environ.get("VIENEU_VOICE_NAME", "GiongCuaToi")
+VOICE_REF_AUDIO = Path(os.environ.get("VIENEU_VOICE_REF_AUDIO", "/voice-data/my_voice.wav"))
+if not VOICE_REF_AUDIO.is_file():
+    raise RuntimeError(f"VieNeu reference audio not found: {VOICE_REF_AUDIO}")
+vieneu.add_voice(VOICE_NAME, str(VOICE_REF_AUDIO), denoise=True)
 
 @app.get("/health")
 def health():
