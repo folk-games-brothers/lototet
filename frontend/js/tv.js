@@ -151,6 +151,11 @@ const Physics = (() => {
   const CHUTE_END = { x: TUBE[TUBE.length - 1][0], y: TUBE[TUBE.length - 1][1] };
   const SLOT_BODY_TOP = SLOTS.y + 27;
   const SLOT_BODY_H = SLOTS.perSlot * SLOTS.cell + 22;   // 220 -> đáy = BASE_TOP
+  const SLOT_LABEL_H = 24;
+  // Tâm viên bi dưới cùng: nằm sát đáy ống, ngay trên bảng nhãn.
+  const SLOT_BALL_BOTTOM = BASE_TOP - 20 - BALL_R - 2;
+  // j = 0 là viên dưới cùng, xếp dần lên trên.
+  function slotBallY(j) { return SLOT_BALL_BOTTOM - j * SLOTS.cell; }
 
   // Quạt nằm GỌN TRONG BỆ, thổi thẳng lên qua cổ dẫn + lưới ở đáy lồng.
   const FAN = { x: CAGE.x, y: (BASE_TOP + BASE_BOTTOM) / 2 + 6, w: 58, h: 30 };
@@ -375,8 +380,7 @@ const Physics = (() => {
   function slotCenterX(index) { return SLOTS.x + index * (SLOTS.w + SLOTS.gap) + SLOTS.w / 2; }
   function slotDropPoint(index) {
     const filled = (slotBalls[index] || []).length;
-    const yBottom = SLOT_BODY_TOP + (SLOTS.perSlot - 1) * SLOTS.cell + SLOTS.cell / 2;
-    return { x: slotCenterX(index), y: yBottom - filled * SLOTS.cell };
+    return { x: slotCenterX(index), y: slotBallY(filled) };
   }
 
   // Chỉ chạy vật lý khi đang quay, bi đang đi trong ống, hoặc vừa xong để bi kịp ổn định.
@@ -1022,14 +1026,14 @@ const Physics = (() => {
       // Bi đã chốt trong ống
       const col = slotBalls[i] || [];
       for (let j = 0; j < col.length; j++) {
-        const cy = y + (SLOTS.perSlot - 1 - j) * SLOTS.cell + SLOTS.cell / 2;
+        const cy = slotBallY(j);
         // Góc cố định theo số + vị trí: bóng nằm nghiêng/ngược tự nhiên, không rung.
         const ang = (((Number(col[j]) * 137.508) + j * 47.3 + i * 29.1) % 360) * Math.PI / 180;
         drawBall(col[j], cx, cy, ang);
       }
 
       // Bảng nhãn vàng đáy ống (01..05 / ..10)
-      const labelH = 24;
+      const labelH = SLOT_LABEL_H;
       ctx.fillStyle = '#180502';
       ctx.fillRect(x + 2, y + colH - labelH, SLOTS.w - 4, labelH - 2);
       const lg = ctx.createLinearGradient(x, y + colH - labelH, x, y + colH);
