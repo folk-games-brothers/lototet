@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   ticketing-unit:
-    uses: ./.github/workflows/_unit-business.yml
+    uses: ./.github/workflows/reusable-business-unit.yml
     with:
       business: Ticketing
       npm_script: test:unit:ticketing

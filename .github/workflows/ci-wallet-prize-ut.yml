@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   wallet-prize-unit:
-    uses: ./.github/workflows/_unit-business.yml
+    uses: ./.github/workflows/reusable-business-unit.yml
     with:
       business: Wallet and Prize
       npm_script: test:unit:wallet-prize
