@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   game-draw-unit:
-    uses: ./.github/workflows/reusable-business-unit.yml
+    uses: ./.github/workflows/reusable-ut-business.yml
     with:
       business: Game Draw
       npm_script: test:unit:game-draw

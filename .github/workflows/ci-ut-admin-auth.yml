@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   admin-auth-unit:
-    uses: ./.github/workflows/reusable-business-unit.yml
+    uses: ./.github/workflows/reusable-ut-business.yml
     with:
       business: Admin Authentication
       npm_script: test:unit:admin-auth

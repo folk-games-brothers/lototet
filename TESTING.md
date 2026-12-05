@@ -4,11 +4,11 @@
 
 | Classification | GitHub Actions check | Local command | Scope |
 |---|---|---|---|
-| Unit | `Unit - Ticketing` | `npm run test:unit:ticketing` | Ticket grid and ticketing rules |
-| Unit | `Unit - Game Draw` | `npm run test:unit:game-draw` | Draw timing rules |
-| Unit | `Unit - Wallet and Prize` | `npm run test:unit:wallet-prize` | Prize pool, payout, and debt offsets |
-| Unit | `Unit - Admin Authentication` | `npm run test:unit:admin-auth` | Password verification |
-| Unit | `Unit - TV Audio` | `npm run test:unit:tv-audio` | Audio engine behavior |
+| Unit | `UT - Ticketing` | `npm run test:unit:ticketing` | Ticket grid and ticketing rules |
+| Unit | `UT - Game Draw` | `npm run test:unit:game-draw` | Draw timing rules |
+| Unit | `UT - Wallet and Prize` | `npm run test:unit:wallet-prize` | Prize pool, payout, and debt offsets |
+| Unit | `UT - Admin Authentication` | `npm run test:unit:admin-auth` | Password verification |
+| Unit | `UT - TV Audio` | `npm run test:unit:tv-audio` | Audio engine behavior |
 | Integration | `Integration - Socket.IO Server` | `npm run test:integration` | HTTP, Socket.IO authentication, game flow, and persistence |
 | Concurrency | `Concurrency - Ticketing and Game State` | `npm run test:concurrency` | Concurrent ticket claims, locks, payouts, and state consistency |
 | Regression | `Regression - Frontend Contracts` | `npm run test:unit:frontend-regression` | Static frontend contracts and cross-business compatibility |
@@ -37,11 +37,11 @@ The standalone `npm run load-test` command accepts `--players` and `--url`. Use 
 
 The CI workflow changes do not update repository branch protection. After the renamed checks have reported on PR #14, update `master` required checks to:
 
-- `Unit - Ticketing`
-- `Unit - Game Draw`
-- `Unit - Wallet and Prize`
-- `Unit - Admin Authentication`
-- `Unit - TV Audio`
+- `UT - Ticketing`
+- `UT - Game Draw`
+- `UT - Wallet and Prize`
+- `UT - Admin Authentication`
+- `UT - TV Audio`
 - `Integration - Socket.IO Server`
 - `Concurrency - Ticketing and Game State`
 - `Regression - Frontend Contracts`

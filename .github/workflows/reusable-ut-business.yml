@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   unit:
-    name: Unit - ${{ inputs.business }}
+    name: UT - ${{ inputs.business }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
