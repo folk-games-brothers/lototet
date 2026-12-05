@@ -1,4 +1,4 @@
-name: CI - Browser E2E Tests
+name: CI-E2E - Admin Player TV
 
 on:
   pull_request:

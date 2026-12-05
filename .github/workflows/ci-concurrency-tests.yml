@@ -1,4 +1,4 @@
-name: CI - Concurrency Tests
+name: CI-CONC - Ticketing and Game State
 
 on:
   pull_request:

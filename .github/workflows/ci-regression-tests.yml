@@ -1,4 +1,4 @@
-name: CI - Regression Tests
+name: CI-RT - Frontend Contracts
 
 on:
   pull_request:

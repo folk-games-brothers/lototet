@@ -1,4 +1,4 @@
-name: CI - Unit - Admin Authentication
+name: CI-UT - Wallet and Prize
 
 on:
   pull_request:
@@ -10,16 +10,17 @@ permissions:
   contents: read
 
 jobs:
-  admin-auth-unit:
+  wallet-prize-unit:
     uses: ./.github/workflows/reusable-business-unit.yml
     with:
-      business: Admin Authentication
-      npm_script: test:unit:admin-auth
-      report: admin-auth-unit.xml
+      business: Wallet and Prize
+      npm_script: test:unit:wallet-prize
+      report: wallet-prize-unit.xml
       path_filters: |
-        backend/src/domain/admin-auth/**
+        backend/src/domain/wallet-prize/**
+        backend/src/game-engine.js
         backend/src/server.js
-        backend/test/unit/admin-auth/**
+        backend/test/unit/wallet-prize/**
         backend/test/run-node-tests.js
         package.json
         backend/package.json

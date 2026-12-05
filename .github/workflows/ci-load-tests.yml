@@ -1,4 +1,4 @@
-name: CI - Bounded Load Smoke
+name: CI-LOAD - Bounded Load Smoke
 
 on:
   pull_request:

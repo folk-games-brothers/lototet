@@ -1,4 +1,4 @@
-name: CI - Unit - Wallet and Prize
+name: CI-UT - TV Audio
 
 on:
   pull_request:
@@ -10,18 +10,18 @@ permissions:
   contents: read
 
 jobs:
-  wallet-prize-unit:
+  tv-audio-unit:
     uses: ./.github/workflows/reusable-business-unit.yml
     with:
-      business: Wallet and Prize
-      npm_script: test:unit:wallet-prize
-      report: wallet-prize-unit.xml
+      business: TV Audio
+      npm_script: test:unit:tv-audio
+      report: tv-audio-unit.xml
       path_filters: |
-        backend/src/domain/wallet-prize/**
-        backend/src/game-engine.js
-        backend/src/server.js
-        backend/test/unit/wallet-prize/**
+        backend/src/domain/tv-audio/**
+        backend/test/unit/tv-audio/**
         backend/test/run-node-tests.js
         package.json
         backend/package.json
+        backend/package.json
         backend/package-lock.json
+        frontend/js/audio.js

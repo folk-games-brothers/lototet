@@ -1,4 +1,4 @@
-name: CI - Unit - Game Draw
+name: CI-UT - Admin Authentication
 
 on:
   pull_request:
@@ -10,16 +10,16 @@ permissions:
   contents: read
 
 jobs:
-  game-draw-unit:
+  admin-auth-unit:
     uses: ./.github/workflows/reusable-business-unit.yml
     with:
-      business: Game Draw
-      npm_script: test:unit:game-draw
-      report: game-draw-unit.xml
+      business: Admin Authentication
+      npm_script: test:unit:admin-auth
+      report: admin-auth-unit.xml
       path_filters: |
-        backend/src/domain/game-draw/**
+        backend/src/domain/admin-auth/**
         backend/src/server.js
-        backend/test/unit/game-draw/**
+        backend/test/unit/admin-auth/**
         backend/test/run-node-tests.js
         package.json
         backend/package.json

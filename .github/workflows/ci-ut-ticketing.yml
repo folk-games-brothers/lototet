@@ -1,4 +1,4 @@
-name: CI - Unit - TV Audio
+name: CI-UT - Ticketing
 
 on:
   pull_request:
@@ -10,18 +10,18 @@ permissions:
   contents: read
 
 jobs:
-  tv-audio-unit:
+  ticketing-unit:
     uses: ./.github/workflows/reusable-business-unit.yml
     with:
-      business: TV Audio
-      npm_script: test:unit:tv-audio
-      report: tv-audio-unit.xml
+      business: Ticketing
+      npm_script: test:unit:ticketing
+      report: ticketing-unit.xml
       path_filters: |
-        backend/src/domain/tv-audio/**
-        backend/test/unit/tv-audio/**
+        backend/src/domain/ticketing/**
+        backend/src/game-engine.js
+        backend/src/server.js
+        backend/test/unit/ticketing/**
         backend/test/run-node-tests.js
         package.json
         backend/package.json
-        backend/package.json
         backend/package-lock.json
-        frontend/js/audio.js
