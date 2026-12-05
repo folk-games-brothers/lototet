@@ -86,16 +86,15 @@
     <section class="control">
       <div class="control-head">
         <div>
-          <div class="selected-title" id="selectedTitle">Tất cả bài test</div>
-          <div class="selected-types" id="selectedTypes">Loại kiểm thử: —</div>
+          <div class="selected-title" id="selectedTitle">Local Load Test</div>
+          <div class="selected-types" id="selectedTypes">Test type: local load test</div>
         </div>
         <div class="actions">
           <div class="bots" id="botPicker" hidden>
-            <button data-bots="20">20</button><button data-bots="50" class="active">50</button><button data-bots="100">100</button><button data-bots="1000">1000</button>
-            <input id="botsCustom" type="number" min="1" max="2000" value="50" />
+            <button data-bots="20">20</button><button data-bots="50" class="active">50</button><button data-bots="100">100</button><button data-bots="200">200</button>
+            <input id="botsCustom" type="number" min="1" max="200" value="50" />
           </div>
-          <button id="btnRunAll">Chạy tất cả</button>
-          <button class="primary" id="btnRun"><span class="spinner"></span>▶ CHẠY TEST</button>
+          <button class="primary" id="btnRun"><span class="spinner"></span>▶ RUN LOAD TEST</button>
         </div>
       </div>
       <div class="progress"><div class="bar" id="bar"></div></div>
@@ -129,14 +128,9 @@
 (function(){
   const $=(id)=>document.getElementById(id);
   const SIDEBAR=[
-    {id:'all',icon:'🧪',name:'Tất cả bài test'},
-    {id:'server',icon:'⚙️',name:'Nghiệp vụ & Tài chính'},
-    {id:'frontend',icon:'🐐',name:'Giao diện & Dê Lửa'},
-    {id:'audio',icon:'🔊',name:'Âm thanh Lồng cầu'},
-    {id:'concurrency',icon:'🛡️',name:'Chống trùng vé (Concurrency)'},
-    {id:'load',icon:'🚀',name:'Chịu tải (Load Test)'},
+    {id:'load',icon:'🚀',name:'Local Load Test'},
   ];
-  const state={suites:new Map(),selected:'all',bots:50,isRunning:false,source:null,
+  const state={suites:new Map(),selected:'load',bots:50,isRunning:false,source:null,
     total:0,completed:0,pass:0,fail:0,duration:0,percent:0,currentTestName:'',
     groups:new Map(),expanded:new Set(),filter:'all',failed:[],counter:0,allExpanded:false,started:false};
 
@@ -170,7 +164,7 @@
     const short=SIDEBAR.find(s=>s.id===id);
     const meta=state.suites.get(id);
     $('selectedTitle').textContent=short?short.name:(meta?meta.label:id);
-    $('selectedTypes').textContent='Loại kiểm thử: '+(meta?meta.typesLabel:'—');
+    $('selectedTypes').textContent='Test type: '+(meta?meta.typesLabel:'Local load test');
     $('botPicker').hidden=id!=='load';
   }
   function updateBadges(){
@@ -178,7 +172,7 @@
       const b=document.querySelector(`[data-suite-id="${item.id}"]`);if(!b)continue;
       let p=0,f=0;
       for(const g of state.groups.values()){
-        const belongs=item.id==='all'||g.suite===item.id||(item.id==='regression'&&['server','frontend','audio'].includes(g.suite));
+        const belongs=g.suite===item.id;
         if(!belongs)continue;
         for(const t of g.tests.values()){if(t.status==='PASS')p++;if(t.status==='FAIL')f++;}
       }
@@ -205,13 +199,13 @@
   }
   function lockRun(clicked){
     state.isRunning=true;state.started=false;
-    for(const b of [$('btnRun'),$('btnRunAll')]){b.disabled=true;b.classList.remove('loading')}
+    const b=$('btnRun');b.disabled=true;b.classList.remove('loading');
     clicked.classList.add('loading');
     $('progressInfo').textContent='Đang khởi chạy tiến trình kiểm thử, vui lòng chờ...';
   }
   function unlockRun(){
     state.isRunning=false;state.started=false;
-    for(const b of [$('btnRun'),$('btnRunAll')]){b.disabled=false;b.classList.remove('loading')}
+    const b=$('btnRun');b.disabled=false;b.classList.remove('loading');
   }
 
   function ensureGroup(file,suite){
@@ -384,14 +378,13 @@
       source.close();state.source=null;
     };
   }
-  $('btnRun').addEventListener('click',()=>start(state.selected,$('btnRun')));
-  $('btnRunAll').addEventListener('click',()=>start('all',$('btnRunAll')));
+  $('btnRun').addEventListener('click',()=>start('load',$('btnRun')));
   document.querySelectorAll('[data-bots]').forEach(b=>b.addEventListener('click',()=>{
     document.querySelectorAll('[data-bots]').forEach(x=>x.classList.remove('active'));
     b.classList.add('active');state.bots=Number(b.dataset.bots);$('botsCustom').value=state.bots;
   }));
   $('botsCustom').addEventListener('change',(e)=>{
-    state.bots=Math.max(1,Math.min(2000,Number(e.target.value)||50));e.target.value=state.bots;
+    state.bots=Math.max(1,Math.min(200,Number(e.target.value)||50));e.target.value=state.bots;
     document.querySelectorAll('[data-bots]').forEach(b=>b.classList.toggle('active',Number(b.dataset.bots)===state.bots));
   });
   document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{
@@ -404,7 +397,7 @@
     try{
       const data=await (await fetch('/api/suites')).json();
       for(const s of data.suites)state.suites.set(s.id,s);
-      renderSidebar();selectSuite('all');updateStats();
+      renderSidebar();selectSuite('load');updateStats();
     }catch(e){$('progressInfo').textContent='Không tải được danh mục test: '+e.message}
   }
   init();

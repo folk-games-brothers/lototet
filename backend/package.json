@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "start:open": "node server.js --open",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js test/unit/*/*.test.js",
     "test:menu": "node test/cli.js",
     "test:ui": "node test/ui-server.js",
     "load-test": "node test/load-test.js"

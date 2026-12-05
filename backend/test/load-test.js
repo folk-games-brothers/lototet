@@ -284,7 +284,7 @@ function hr(title) { console.log(`\n── ${title} ${'─'.repeat(Math.max(0, 5
   // Kiểm tra nhất quán cuối ván (chờ debounce persist ghi xong).
   await new Promise((resolve) => setTimeout(resolve, 600));
   const state = await (await fetch(`${url}/api/state`)).json();
-  const stateFile = path.join(__dirname, '..', 'data', 'game-state.json');
+  const stateFile = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'game-state.json');
   let tickets = [];
   try { tickets = JSON.parse(fs.readFileSync(stateFile, 'utf8')).tickets || []; } catch {}
   const lockedTickets = tickets.filter((t) => t.locked && t.owner);

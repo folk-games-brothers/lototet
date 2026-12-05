@@ -1,0 +1,26 @@
+name: CI-UT - Game Draw
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  game-draw-unit:
+    uses: ./.github/workflows/reusable-ut-business.yml
+    with:
+      business: Game Draw
+      npm_script: test:unit:game-draw
+      report: game-draw-unit.xml
+      path_filters: |
+        backend/src/domain/game-draw/**
+        backend/src/server.js
+        backend/test/unit/game-draw/**
+        backend/test/run-node-tests.js
+        package.json
+        backend/package.json
+        backend/package-lock.json
