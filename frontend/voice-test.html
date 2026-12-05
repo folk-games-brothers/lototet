@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nghe thử giọng VieNeu</title>
+<style>
+  :root { --gold: #ffd45e; --gold-deep: #d99b26; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 30%, #5a140b 0%, #2a0804 55%, #120301 100%);
+    font-family: 'Baloo 2', system-ui, sans-serif;
+    color: #ffe6b0;
+  }
+  .card {
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding: 28px 34px;
+    background: rgba(74,16,8,.55);
+    border: 1px solid rgba(255,212,94,.5);
+    border-radius: 18px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,245,190,.25);
+  }
+  h1 { margin: 0; font-size: 18px; color: var(--gold); font-weight: 800; }
+  button {
+    width: 84px; height: 84px; border-radius: 50%;
+    border: 2px solid rgba(255,232,150,.9);
+    background: linear-gradient(180deg, #ffe08a, var(--gold-deep) 60%, #7a4a0a);
+    color: #3a1300;
+    font-size: 30px; line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0,0,0,.55), inset 0 2px 4px rgba(255,255,230,.7), inset 0 -4px 8px rgba(90,40,0,.45);
+    transition: transform .12s ease, filter .12s ease;
+  }
+  button:hover { filter: brightness(1.07); transform: translateY(-1px); }
+  button:active { transform: translateY(1px) scale(.98); }
+  button:disabled { filter: grayscale(.5) brightness(.8); cursor: wait; }
+  button.is-playing { background: linear-gradient(180deg, #ffb3a0, #d9482e 60%, #7a160a); color: #fff4e8; }
+  .status { min-height: 1.2em; font-size: 13px; opacity: .85; color: #ffd9a0; }
+  .status.error { color: #ff9c8a; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Nghe thử giọng VieNeu</h1>
+    <button id="playBtn" type="button" aria-label="Phát thử">▶</button>
+    <p class="status" id="status">Bấm để nghe thử.</p>
+  </main>
+<script>
+(() => {
+  const TEXT = 'Xổ số lô tô xin được phép bắt đầu. Con mấy gì đây, con mấy gì đây. Cờ ra mà con mấy, con mấy gì đây. Anh khóc, vì giờ đây anh đã mất em dồi. Anh khóc, vì giờ đây em đã xa thật dồi. Anh nhớ, lời hẹn ước ta không xa dời. Tại sao, giờ chúng ta, lìa đôiiiiii. Con số đôi con số đôi con số 2, con số 2. Số đầu tiên đã ra rồi.';
+  const btn = document.getElementById('playBtn');
+  const status = document.getElementById('status');
+  let audio = null;
+
+  function setStatus(msg, isError = false) {
+    status.textContent = msg;
+    status.classList.toggle('error', isError);
+  }
+  function setIdle() {
+    btn.textContent = '▶';
+    btn.classList.remove('is-playing');
+    btn.disabled = false;
+    btn.setAttribute('aria-label', 'Phát thử');
+  }
+  function stop() {
+    if (audio) {
+      audio.pause();
+      URL.revokeObjectURL(audio.src);
+      audio = null;
+    }
+    setIdle();
+    setStatus('Bấm để nghe thử.');
+  }
+
+  btn.addEventListener('click', async () => {
+    if (audio) { stop(); return; }
+    btn.disabled = true;
+    setStatus('Đang tạo giọng đọc…');
+    try {
+      const res = await fetch('/api/tts?text=' + encodeURIComponent(TEXT));
+      if (!res.ok) throw new Error('VieNeu HTTP ' + res.status);
+      const blob = await res.blob();
+      audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = stop;
+      audio.onerror = () => { stop(); setStatus('Không phát được audio.', true); };
+      await audio.play();
+      btn.textContent = '■';
+      btn.classList.add('is-playing');
+      btn.setAttribute('aria-label', 'Dừng');
+      btn.disabled = false;
+      setStatus('Đang phát…');
+    } catch (e) {
+      setIdle();
+      setStatus('Lỗi: ' + e.message, true);
+    }
+  });
+})();
+</script>
+</body>
+</html>
