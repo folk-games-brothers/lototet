@@ -270,14 +270,188 @@ function renderTicketTabs() {
     </button>`;
   }).join('');
   box.querySelectorAll('.ticket-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeCode = btn.dataset.code;
-      renderTicketTabs();
-      renderRows();
-      syncWaitingFromRows();
-    });
+    btn.addEventListener('click', () => selectTicket(btn.dataset.code));
   });
 }
+
+function selectTicket(code) {
+  if (!code || code === activeCode) return;
+  activeCode = code;
+  renderTicketTabs();
+  renderRows();
+  syncWaitingFromRows();
+}
+
+/* ---------------- Kéo/vuốt thẻ vé để chuyển vé (khi có >= 2 vé) ---------------- */
+function switchTicketBy(step) {
+  if (myTickets.length < 2) return false;
+  const idx = myTickets.findIndex((t) => t.code === activeCode);
+  const next = ((idx < 0 ? 0 : idx) + step + myTickets.length) % myTickets.length;
+  selectTicket(myTickets[next].code);
+  return true;
+}
+
+let ticketCarousel = null;
+
+// Thẻ vé "xem trước" của vé kế bên (không dùng id để tránh trùng với thẻ thật).
+function makeTicketPane(t) {
+  const el = document.createElement('div');
+  el.className = 'ticket-card loto-card ticket-pane';
+  el.setAttribute('aria-hidden', 'true');
+  const rows = (t && t.rows) || [];
+  const matched = matchedCount(rows);
+  const total = totalCount(rows) || 1;
+  el.innerHTML = `
+    <div class="loto-head">
+      <div class="loto-head-left"><b>VÉ LÔ TÔ SỐ</b><br/><span>Số thứ tự: <b></b></span></div>
+      <div class="loto-head-right">🎫🧧<br/><small>Kinh trúng<br/>tặng phổ chia đều</small></div>
+    </div>
+    <div class="ticket-name"></div>
+    <div class="rows-grid">${rowsHtml(rows)}</div>
+    <div class="ticket-footer">
+      <span>${matched} / ${total} số đã trúng</span>
+      <div class="progress"><div style="width:${(matched / total * 100).toFixed(2)}%"></div></div>
+    </div>`;
+  el.querySelector('.loto-head-left span b').textContent = t ? t.code : '';
+  el.querySelector('.ticket-name').textContent = '👤 ' + (playerName || 'Người chơi');
+  return el;
+}
+
+function refreshTicketPanes() {
+  const c = ticketCarousel;
+  if (!c) return;
+  c.track.querySelectorAll('.ticket-pane').forEach((pane) => pane.remove());
+  if (myTickets.length < 2) return;
+  const idx = Math.max(0, myTickets.findIndex((t) => t.code === activeCode));
+  const n = myTickets.length;
+  c.track.insertBefore(makeTicketPane(myTickets[(idx - 1 + n) % n]), c.card);
+  c.track.appendChild(makeTicketPane(myTickets[(idx + 1) % n]));
+}
+
+function setTicketTrack(dx, animate) {
+  const c = ticketCarousel;
+  if (!c) return;
+  c.track.style.transition = animate ? 'transform .26s cubic-bezier(.22,.61,.36,1)' : 'none';
+  c.track.style.transform = `translateX(calc(${-100 / 3}% + ${dx}px))`;
+}
+
+function settleTicketDrag(dir) {
+  const c = ticketCarousel;
+  if (!c) return;
+  const target = dir === 1 ? '-66.6666%' : dir === -1 ? '0%' : '-33.3333%';
+  c.track.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1)';
+  c.track.style.transform = `translateX(${target})`;
+  clearTimeout(c.animTimer);
+  c.animTimer = setTimeout(() => {
+    c.animTimer = null;
+    if (dir !== 0) { switchTicketBy(dir); refreshTicketPanes(); }
+    c.track.style.transition = 'none';
+    c.track.style.transform = 'translateX(-33.3333%)';
+    c.dx = 0;
+  }, 280);
+}
+
+function ensureTicketCarousel() {
+  if (ticketCarousel) return ticketCarousel;
+  const card = document.querySelector('.ticket-card');
+  if (!card) return null;
+  const viewport = document.createElement('div');
+  viewport.className = 'ticket-viewport';
+  const track = document.createElement('div');
+  track.className = 'ticket-track';
+  card.parentNode.insertBefore(viewport, card);
+  viewport.appendChild(track);
+  track.appendChild(card);
+  ticketCarousel = {
+    viewport, track, card,
+    dragging: false, pid: null, startX: 0, startY: 0, startT: 0, dx: 0, axis: null, animTimer: null,
+  };
+  viewport.addEventListener('pointerdown', onTicketPointerDown);
+  viewport.addEventListener('pointermove', onTicketPointerMove);
+  viewport.addEventListener('pointerup', onTicketPointerUp);
+  viewport.addEventListener('pointercancel', onTicketPointerCancel);
+  setTicketTrack(0, false);
+  return ticketCarousel;
+}
+
+function onTicketPointerDown(e) {
+  const c = ensureTicketCarousel();
+  if (!c || myTickets.length < 2) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (c.animTimer) { clearTimeout(c.animTimer); c.animTimer = null; }
+  refreshTicketPanes();
+  c.dragging = true; c.pid = e.pointerId;
+  c.startX = e.clientX; c.startY = e.clientY; c.startT = performance.now();
+  c.dx = 0; c.axis = null;
+  try { c.viewport.setPointerCapture(e.pointerId); } catch (_) { /* trình duyệt cũ */ }
+}
+
+function onTicketPointerMove(e) {
+  const c = ticketCarousel;
+  if (!c || !c.dragging || e.pointerId !== c.pid) return;
+  const dx = e.clientX - c.startX;
+  const dy = e.clientY - c.startY;
+  if (!c.axis) {
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    c.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    if (c.axis === 'y') { c.dragging = false; return; } // nhường cuộn dọc
+    c.viewport.classList.add('is-dragging');
+  }
+  c.dx = dx;
+  setTicketTrack(dx, false);
+}
+
+function onTicketPointerUp(e) {
+  const c = ticketCarousel;
+  if (!c || !c.dragging || e.pointerId !== c.pid) return;
+  c.dragging = false;
+  c.viewport.classList.remove('is-dragging');
+  const w = c.viewport.clientWidth || 1;
+  const dt = Math.max(1, performance.now() - c.startT);
+  const v = c.dx / dt; // px/ms
+  let dir = 0;
+  if (c.dx <= -w * 0.22 || (v < -0.45 && c.dx < -24)) dir = 1;
+  else if (c.dx >= w * 0.22 || (v > 0.45 && c.dx > 24)) dir = -1;
+  if (myTickets.length < 2) dir = 0;
+  settleTicketDrag(dir);
+}
+
+function onTicketPointerCancel() {
+  const c = ticketCarousel;
+  if (!c) return;
+  c.dragging = false;
+  c.viewport.classList.remove('is-dragging');
+  settleTicketDrag(0);
+}
+
+// Dải tab vé: vuốt ngang để chuyển vé (giữ nguyên bấm tab).
+function installTicketSwipe(el) {
+  if (!el) return;
+  let tracking = false, startX = 0, startY = 0, swiped = false;
+  el.addEventListener('pointerdown', (e) => {
+    if (myTickets.length < 2) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    tracking = true; swiped = false;
+    startX = e.clientX; startY = e.clientY;
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+    if (switchTicketBy(dx < 0 ? 1 : -1)) swiped = true;
+  });
+  el.addEventListener('pointercancel', () => { tracking = false; });
+  el.addEventListener('click', (e) => {
+    if (!swiped) return;
+    e.preventDefault();
+    e.stopPropagation();
+    swiped = false;
+  }, true);
+}
+installTicketSwipe($('ticketTabs'));
+ensureTicketCarousel();
 
 /* ---------------- Đổi / Chốt vé ---------------- */
 function applyLockState() {
@@ -394,17 +568,9 @@ function totalCount(rows) {
   rows.forEach((r) => (r.cells || []).forEach((c) => { if (c) n++; }));
   return n;
 }
-function renderRows() {
-  const box = $('rowsGrid');
-  const rows = currentRows();
-  const t = activeTicket();
-  $('ticketName').textContent = '👤 ' + (playerName || 'Người chơi');
-  $('lotoSerial').textContent = t ? t.code : '';
-  if (!rows.length) {
-    box.innerHTML = '<div class="empty" style="color:#8a5a2b">Chưa có vé.</div>';
-    return;
-  }
-  box.innerHTML = rows.map((r) => {
+function rowsHtml(rows) {
+  if (!rows.length) return '<div class="empty" style="color:#8a5a2b">Chưa có vé.</div>';
+  return rows.map((r) => {
     let badge = '';
     if (r.complete) badge = `<span class="row-badge kinh">KINH ${r.kinhPosition ? '# ' + r.kinhPosition : ''} 🥇</span>`;
     else if (r.waiting) badge = `<span class="row-badge doi">ĐỢI SỐ ${pad(r.missing)} ⏳</span>`;
@@ -417,6 +583,15 @@ function renderRows() {
       ${badge}
     </div>`;
   }).join('');
+}
+
+function renderRows() {
+  const box = $('rowsGrid');
+  const rows = currentRows();
+  const t = activeTicket();
+  $('ticketName').textContent = '👤 ' + (playerName || 'Người chơi');
+  $('lotoSerial').textContent = t ? t.code : '';
+  box.innerHTML = rowsHtml(rows);
   const matched = matchedCount(rows);
   const total = totalCount(rows) || 1;
   $('progressText').textContent = `${matched} / ${total} số đã trúng`;

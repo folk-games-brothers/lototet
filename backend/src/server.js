@@ -52,6 +52,11 @@ function shuffle(arr) {
 }
 // Ưu tiên IP LAN thực tế: 192.168.x.x > 10.x.x.x > 172.16-31.x.x > IP khác.
 function getLocalIP() {
+  // Docker containers only see their private bridge IP. Set this to the host's
+  // Wi-Fi/Ethernet address so the TV QR code is reachable by other devices.
+  const configuredHost = String(process.env.LOTO_PUBLIC_HOST || '').trim();
+  if (configuredHost) return configuredHost;
+
   const priority = (ip) => {
     if (/^192\.168\./.test(ip)) return 0;
     if (/^10\./.test(ip)) return 1;

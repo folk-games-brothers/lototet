@@ -437,8 +437,11 @@ test('performance: physics idle pause, cheap ball sprites, throttled audio, time
   assert.match(tv, /brakeUntil = now \+ 1500/);
   assert.match(tv, /ball\.frictionAir = 0\.06/);
   assert.match(tv, /ball\.frictionAir = 0\.015/);
-  // Lực thổi suy giảm khi bi tiến sát đỉnh lồng (topFade).
-  assert.match(tv, /const topFade = Math\.max\(0\.05, 1 - Math\.pow\(fromBottom, 2\.2\)\)/);
+  // Luồng khí thổi mạnh từ đáy lên: lực giảm dần theo độ cao nhưng vẫn đủ bốc tới nóc,
+  // kèm xoáy đổi chiều và nhiễu ngẫu nhiên để bi bay hỗn loạn khắp lồng.
+  assert.match(tv, /const lift = ball\.mass \* \(0\.0009 \+ 0\.0071 \* Math\.pow\(fromBottom, 0\.8\)\) \* centerFactor/);
+  assert.match(tv, /const swirlDir = Math\.sin\(now \/ 1300\)/);
+  assert.match(tv, /const turb = ball\.mass \*/);
 
   // 90 bóng được vẽ sẵn vào offscreen canvas, chỉ drawImage mỗi frame.
   assert.match(tv, /const ballNumberSprites = new Map\(\)/);
@@ -503,9 +506,9 @@ test('TV mascot Dê Lửa Đinh Mùi 2027: inline SVG, four expressions, speech 
   assert.match(mascot, /setState\('singing'\)/);
   assert.match(mascot, /setState\('excited'\)/);
 
-  // Web Speech API vi-VN + bong bóng thoại.
-  assert.match(mascot, /SpeechSynthesisUtterance/);
-  assert.match(mascot, /u\.lang = 'vi-VN'/);
+  // Dùng VieNeu đã cấu hình, không tự rơi về giọng browser.
+  assert.match(mascot, /fetch\('\/api\/tts\?text='/);
+  assert.doesNotMatch(mascot, /SpeechSynthesisUtterance|speechSynthesis\.speak/);
   assert.match(mascot, /setBubble\(text\)/);
 
   // 6 tình huống: trống, ít người, chào, hát vè, chốt số, near kinh, kinh.
@@ -716,34 +719,23 @@ test('winnings reward is separate from totalWon; leaderboard filters by totalWon
   assert.match(host, /KHÔNG THỂ/); // strong warning on wipe
 });
 
-test('TV shows last drawn number centred above the cage with waiting state, pop zoom and ripple glow', () => {
+test('TV shows last drawn number in LED box above the machine with waiting state', () => {
   const html = fs.readFileSync(path.join(frontend, 'tv.html'), 'utf8');
   const script = fs.readFileSync(path.join(frontend, 'js', 'tv.js'), 'utf8');
   const css = fs.readFileSync(path.join(frontend, 'css', 'tv.css'), 'utf8');
 
-  // Markup sits between the cage title and the machine, with a fixed slot.
-  assert.match(html, /id="tvLastDraw" class="tv-last-draw"/);
-  assert.match(html, /<div class="tv-last-caption">SỐ VỪA XỔ<\/div>/);
+  // Markup sits inside the draw machine above the cage/canvas (LED box style).
+  assert.match(html, /id="tvLastDraw" class="[^"]*\btv-last-draw\b[^"]*"/);
+  assert.match(html, /SỐ VỪA XỔ/);
   assert.match(html, /id="tvLastBall" class="tv-last-ball is-waiting"/);
-  const iTitle = html.indexOf('LỒNG CẦU LÔ TÔ');
-  const iLast = html.indexOf('id="tvLastDraw"');
   const iMachine = html.indexOf('id="tvMachine"');
-  assert.ok(iTitle < iLast && iLast < iMachine, 'last-draw block must sit between title and cage');
-  assert.match(css, /\.tv-last-draw\s*\{[^}]*min-height:\s*108px/s);
-  assert.match(css, /\.tv-last-ball\s*\{[^}]*width:\s*72px[^}]*border:\s*3px solid #ffd977/s);
+  const iLast = html.indexOf('id="tvLastDraw"');
+  const iCanvas = html.indexOf('id="tvPhysics"');
+  assert.ok(iMachine < iLast && iLast < iCanvas, 'last-draw block must sit inside the machine above the cage/canvas area');
+  // LED box styling (v2-inspired)
+  assert.match(css, /\.tv-led-screen/);
+  assert.match(css, /\.tv-led-label/);
   assert.match(css, /\.tv-last-ball\.is-waiting/);
-
-  // Zoom 0 -> 1.12 -> 1, opacity 0 -> 1, 450ms with spring easing.
-  assert.match(css, /animation:\s*tvLastPop\s*\.45s cubic-bezier\(\.34, 1\.56, \.64, 1\)/);
-  assert.match(css, /@keyframes tvLastPop/);
-  assert.match(css, /scale\(1\.12\)/);
-  // Ripple ring + ambient glow + 3-4 sparkles.
-  assert.match(css, /tv-last-ripple/);
-  assert.match(css, /tv-last-glow/);
-  assert.match(css, /@keyframes tvLastRipple/);
-  assert.match(css, /@keyframes tvLastGlow/);
-  assert.match(css, /@keyframes tvLastSpark/);
-  assert.equal((html.match(/tv-last-spark s[1-4]/g) || []).length, 4);
 
   // Re-trigger on every new result; reset on new game.
   assert.match(script, /function showLastDraw\(/);
@@ -788,18 +780,30 @@ test('TV cage uses real Matter.js rigid-body physics, not random number arrays',
   assert.match(script, /positionIterations:\s*4/);
   assert.match(script, /velocityIterations:\s*3/);
 
-  // Cage is static colliders with a single gap of 2.2 * ball radius at the top.
-  assert.match(script, /CAGE_GAP\s*=\s*BALL_R\s*\*\s*2\.2/);
+  // Cage gap matches tube bore (2.6 * ball radius) so the mouth joins the tube.
+  assert.match(script, /CAGE_GAP\s*=\s*BALL_R\s*\*\s*2\.6/);
   assert.match(script, /isStatic:\s*true[^}]*cage-wall/);
 
   // Tube & rail bore = 1.3 * ball diameter (2.6 * radius), matched together.
   assert.match(script, /TUBE_GAP\s*=\s*BALL_R\s*\*\s*2\.6/);
   assert.match(script, /RAIL_HALF\s*=\s*TUBE_GAP\s*\/\s*2/);
-  // Curved tube joins the rail exactly at its left end; rail spans column 01..05
+  // Canvas auto-redraws after visibility/size loss so the cage cannot disappear.
+  assert.match(script, /visibilitychange/);
+  assert.match(script, /idleFrames \% 60 === 0\) draw\(\)/);
+  // Large, readable cage/balls; curved tube joins the rail exactly at column 01.
+  assert.match(script, /const BALL_R = 14/);
+  assert.match(script, /CAGE = \{ x: 205, y: BASE_TOP - 195 - 14, r: 195 \}/);
+  assert.match(script, /TUBE_TOP = 36/);
+  assert.match(script, /cell: 29/);
+  // Rail spans column 01..05
   // with no overhang, and drop-door necks touch each oval's top rim.
-  assert.match(script, /\[420, 210\]/);
+  assert.match(script, /\[RAIL_LEFT, RAIL_Y\]/);
   assert.match(script, /RAIL_LEFT\s*=\s*SLOTS\.x/);
   assert.match(script, /RAIL_RIGHT\s*=\s*\(count\)/);
+  // Constants used by TUBE must be declared before TUBE (no temporal-dead-zone crash).
+  const iRail = script.indexOf('const RAIL_Y =');
+  const iTube = script.indexOf('const TUBE =');
+  assert.ok(iRail > -1 && iTube > iRail, 'RAIL_Y must be declared before TUBE');
   assert.doesNotMatch(script, /RAIL_PAD/);
   assert.match(script, /CỔ CỬA THẢ|neckTop/);
   // Neck ends on the actual ellipse rim at neckDx (not the absolute top),
@@ -825,12 +829,15 @@ test('TV cage uses real Matter.js rigid-body physics, not random number arrays',
   assert.match(script, /socket\.emit\('draw:physics-result'/);
   assert.match(script, /resultSent\s*=\s*true/);
   assert.match(script, /airUntil\s*=\s*0/);
-  assert.match(script, /function emitBall\(/);
+  assert.match(script, /function captureBall\(/);
+  // Bi ra ngoài đi từ khoang hứng ở đáy lên miệng ống (không teleport).
+  assert.match(script, /riseMs:/);
+  assert.match(script, /const riseMs = rollingBall\.riseMs \|\| 0/);
 
   // Short delivery tube + dynamic numbered slots (9 balls each, left -> right):
   // 5 by default, grow by one each time a slot fills, up to 10 (90 balls).
-  assert.match(script, /const TUBE\s*=\s*\[/);
-  assert.match(script, /const SLOTS\s*=\s*\{[^}]*minCount:\s*5[^}]*maxCount:\s*10[^}]*perSlot:\s*9/);
+  assert.match(script, /const TUBE\s*=\s*smoothTube\(\[/);
+  assert.match(script, /const SLOTS\s*=\s*\{[^}]*minCount:\s*5[^}]*maxCount:\s*10[^}]*perSlot:\s*12/);
   assert.match(script, /Math\.ceil\([^\n]*SLOTS\.perSlot\)/);
   assert.match(script, /slotCount\s*\+=?\s*1/);
   assert.match(script, /< SLOTS\.perSlot/);

@@ -1,0 +1,10 @@
+.git
+.github
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+backend/data
+backend/src/data
+test-results
+playwright-report
+start-with-vieneu.sh
