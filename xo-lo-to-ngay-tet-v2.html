@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xổ Lô Tô Ngày Tết 3D - Trò Chơi Truyền Thống</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --tet-lacquer-deep: #1a0402;
+      --tet-crimson-dark: #4a0a06;
+      --tet-crimson-mid: #7d110b;
+      --tet-gold-light: #fff6c9;
+      --tet-gold: #ffd452;
+      --tet-gold-rich: #e09616;
+      --tet-paper: #fdf6e3;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Be Vietnam Pro', sans-serif;
+      background-color: #1c0503;
+      background-image:
+        radial-gradient(ellipse 80% 55% at 50% -5%, rgba(255, 198, 84, 0.34) 0%, rgba(168, 34, 18, 0.22) 45%, transparent 75%),
+        radial-gradient(circle at 12% 30%, rgba(217, 45, 32, 0.28) 0%, transparent 45%),
+        radial-gradient(circle at 88% 35%, rgba(217, 45, 32, 0.25) 0%, transparent 45%),
+        radial-gradient(circle at 50% 50%, #4d1209 0%, #240603 70%, #140201 100%);
+      color: #fff8e7;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Subtle Heritage Brocade Lattice Overlay */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.065;
+      background-image:
+        linear-gradient(30deg, #ffd452 1px, transparent 1px),
+        linear-gradient(150deg, #ffd452 1px, transparent 1px),
+        radial-gradient(circle, #ffd452 1.5px, transparent 1.5px);
+      background-size: 48px 48px, 48px 48px, 24px 24px;
+    }
+
+    /* Floating Golden Bokeh Particles */
+    #ambientParticles {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* 3D Embossed Gold Title with Metallic Shimmer */
+    .gold-title-3d {
+      background: linear-gradient(
+        180deg,
+        #ffffff 0%,
+        #fff3b0 22%,
+        #ffd046 52%,
+        #c7750a 84%,
+        #f7c548 100%
+      );
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 2px 0 #571b04) drop-shadow(0 5px 0 #2e0a01) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.75));
+      letter-spacing: 0.04em;
+    }
+
+    /* LED Display */
+    .led-glow {
+      font-family: 'Orbitron', monospace;
+      text-shadow:
+        0 0 8px rgba(255, 232, 117, 0.95),
+        0 0 20px rgba(255, 166, 0, 0.75),
+        0 0 36px rgba(255, 102, 0, 0.45);
+    }
+
+    /* Lantern Sway */
+    @keyframes lanternSway {
+      0%, 100% { transform: rotate(-3deg); }
+      50% { transform: rotate(3deg); }
+    }
+    .lantern-left {
+      transform-origin: top center;
+      animation: lanternSway 4.2s ease-in-out infinite;
+      filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55));
+    }
+    .lantern-right {
+      transform-origin: top center;
+      animation: lanternSway 4.7s ease-in-out infinite reverse;
+      filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55));
+    }
+
+    /* Lacquer & Gold Frame Panel */
+    .lacquer-panel {
+      background: linear-gradient(165deg, rgba(68, 17, 10, 0.88) 0%, rgba(36, 7, 4, 0.95) 55%, rgba(22, 4, 2, 0.98) 100%);
+      border: 1.5px solid rgba(255, 212, 82, 0.55);
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.72),
+        inset 0 1px 0 rgba(255, 244, 194, 0.35),
+        inset 0 0 32px rgba(255, 168, 38, 0.08);
+      backdrop-filter: blur(10px);
+    }
+
+    /* Festive 3D Buttons with Specular Sheen */
+    .btn-gold-3d {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(180deg, #fff1a8 0%, #ffcf4d 38%, #e59812 85%, #b86c04 100%);
+      color: #360b01;
+      border: 2px solid #fff8cc;
+      box-shadow:
+        0 4px 0 #693600,
+        0 10px 24px rgba(0, 0, 0, 0.58),
+        inset 0 2px 2px rgba(255, 255, 255, 0.8);
+      transition: transform 0.09s ease, box-shadow 0.09s ease, filter 0.15s ease;
+    }
+    .btn-gold-3d::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 60%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+      transform: skewX(-22deg);
+      transition: left 0.55s ease;
+    }
+    .btn-gold-3d:hover:not(:disabled)::after {
+      left: 160%;
+    }
+    .btn-gold-3d:hover:not(:disabled) {
+      filter: brightness(1.06);
+    }
+    .btn-gold-3d:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #693600, 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+    .btn-gold-3d:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-crimson-3d {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(180deg, #ff473d 0%, #c91414 48%, #7a0505 100%);
+      color: #fff2b2;
+      border: 2px solid #ffd866;
+      box-shadow:
+        0 4px 0 #3d0202,
+        0 10px 24px rgba(0, 0, 0, 0.55),
+        inset 0 1.5px 1px rgba(255, 210, 190, 0.5);
+      transition: transform 0.09s ease, box-shadow 0.09s ease, filter 0.15s ease;
+    }
+    .btn-crimson-3d:hover:not(:disabled) {
+      filter: brightness(1.09);
+    }
+    .btn-crimson-3d:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #3d0202, 0 4px 10px rgba(0, 0, 0, 0.5);
+    }
+    .btn-crimson-3d:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Authentic Vietnamese Paper Ticket Surface */
+    .ticket-paper-card {
+      background-color: #fbf2d8;
+      background-image:
+        radial-gradient(rgba(166, 98, 28, 0.07) 1px, transparent 0),
+        linear-gradient(180deg, #fffaf0 0%, #f7e6be 52%, #efd399 100%);
+      background-size: 16px 16px, 100% 100%;
+      border: 3px solid #e6a92e;
+      box-shadow:
+        0 22px 50px rgba(0, 0, 0, 0.65),
+        inset 0 0 0 2px #8c1911,
+        inset 0 2px 12px rgba(255, 255, 255, 0.85);
+    }
+
+    /* Stamp Blossom Pop */
+    @keyframes blossomStamp {
+      0% { transform: scale(1.85) rotate(-28deg); opacity: 0; }
+      68% { transform: scale(0.9) rotate(6deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .blossom-token {
+      animation: blossomStamp 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Complete Row Glow */
+    @keyframes rowPulse {
+      0%, 100% { box-shadow: inset 0 0 0 2px #d98c14, 0 0 14px rgba(255, 196, 46, 0.7); }
+      50% { box-shadow: inset 0 0 0 3px #fff099, 0 0 26px rgba(255, 215, 80, 1); }
+    }
+    .row-win-highlight {
+      animation: rowPulse 1.1s infinite;
+    }
+
+    /* Confetti Canvas */
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 60;
+    }
+  </style>
+</head>
+<body class="flex flex-col justify-between">
+
+  <!-- Ambient Golden Bokeh & Falling Peach/Apricot Petals -->
+  <canvas id="ambientParticles"></canvas>
+
+  <!-- Celebration Confetti Overlay -->
+  <canvas id="confettiCanvas"></canvas>
+
+  <!-- Top Header with Hanging Silk Red Lanterns & Ornaments -->
+  <header class="relative z-10 w-full pt-2.5 pb-1.5 px-3 sm:px-6 overflow-hidden">
+    <!-- Left Hanging Lanterns -->
+    <div class="pointer-events-none absolute top-0 left-1 sm:left-6 flex items-start gap-1.5 sm:gap-3.5 z-10">
+      <svg class="w-12 h-22 sm:w-16 sm:h-28 lantern-left" viewBox="0 0 80 144">
+        <defs>
+          <radialGradient id="lanternGlowCore" cx="42%" cy="38%" r="65%">
+            <stop offset="0%" stop-color="#fff099" />
+            <stop offset="28%" stop-color="#ff6b2b" />
+            <stop offset="70%" stop-color="#cc1410" />
+            <stop offset="100%" stop-color="#690604" />
+          </radialGradient>
+          <linearGradient id="goldCapGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#a86408" />
+            <stop offset="35%" stop-color="#fff099" />
+            <stop offset="70%" stop-color="#e59e1b" />
+            <stop offset="100%" stop-color="#7a4403" />
+          </linearGradient>
+        </defs>
+        <line x1="40" y1="0" x2="40" y2="20" stroke="#ffd452" stroke-width="2.5" />
+        <rect x="26" y="18" width="28" height="8" rx="3.5" fill="url(#goldCapGrad)" />
+        <ellipse cx="40" cy="59" rx="30" ry="36" fill="url(#lanternGlowCore)" stroke="#ffd452" stroke-width="2" />
+        <ellipse cx="40" cy="59" rx="19" ry="36" fill="none" stroke="#ffcf54" stroke-width="1.2" opacity="0.75" />
+        <ellipse cx="40" cy="59" rx="8" ry="36" fill="none" stroke="#ffcf54" stroke-width="1" opacity="0.55" />
+        <text x="40" y="64" text-anchor="middle" fill="#fff3b8" font-size="15" font-weight="900" opacity="0.9">TẾT</text>
+        <rect x="26" y="92" width="28" height="8" rx="3.5" fill="url(#goldCapGrad)" />
+        <circle cx="40" cy="105" r="4" fill="#ffd452" />
+        <line x1="34" y1="106" x2="31" y2="137" stroke="#ffd452" stroke-width="2" />
+        <line x1="40" y1="108" x2="40" y2="142" stroke="#ff3b30" stroke-width="3" />
+        <line x1="46" y1="106" x2="49" y2="137" stroke="#ffd452" stroke-width="2" />
+      </svg>
+      <svg class="hidden md:block w-11 h-20 lantern-right mt-1" viewBox="0 0 80 140">
+        <line x1="40" y1="0" x2="40" y2="20" stroke="#ffd452" stroke-width="2.5" />
+        <rect x="27" y="18" width="26" height="8" rx="3" fill="url(#goldCapGrad)" />
+        <ellipse cx="40" cy="58" rx="28" ry="33" fill="url(#lanternGlowCore)" stroke="#ffd452" stroke-width="2" />
+        <rect x="27" y="89" width="26" height="8" rx="3" fill="url(#goldCapGrad)" />
+        <line x1="40" y1="97" x2="40" y2="130" stroke="#ffd452" stroke-width="2.5" />
+      </svg>
+    </div>
+
+    <!-- Right Hanging Lanterns -->
+    <div class="pointer-events-none absolute top-0 right-1 sm:right-6 flex items-start gap-1.5 sm:gap-3.5 z-10">
+      <svg class="hidden md:block w-11 h-20 lantern-left mt-1" viewBox="0 0 80 140">
+        <line x1="40" y1="0" x2="40" y2="20" stroke="#ffd452" stroke-width="2.5" />
+        <rect x="27" y="18" width="26" height="8" rx="3" fill="url(#goldCapGrad)" />
+        <ellipse cx="40" cy="58" rx="28" ry="33" fill="url(#lanternGlowCore)" stroke="#ffd452" stroke-width="2" />
+        <rect x="27" y="89" width="26" height="8" rx="3" fill="url(#goldCapGrad)" />
+        <line x1="40" y1="97" x2="40" y2="130" stroke="#ffd452" stroke-width="2.5" />
+      </svg>
+      <svg class="w-12 h-22 sm:w-16 sm:h-28 lantern-right" viewBox="0 0 80 144">
+        <line x1="40" y1="0" x2="40" y2="20" stroke="#ffd452" stroke-width="2.5" />
+        <rect x="26" y="18" width="28" height="8" rx="3.5" fill="url(#goldCapGrad)" />
+        <ellipse cx="40" cy="59" rx="30" ry="36" fill="url(#lanternGlowCore)" stroke="#ffd452" stroke-width="2" />
+        <ellipse cx="40" cy="59" rx="19" ry="36" fill="none" stroke="#ffcf54" stroke-width="1.2" opacity="0.75" />
+        <ellipse cx="40" cy="59" rx="8" ry="36" fill="none" stroke="#ffcf54" stroke-width="1" opacity="0.55" />
+        <text x="40" y="64" text-anchor="middle" fill="#fff3b8" font-size="14" font-weight="900" opacity="0.9">XUÂN</text>
+        <rect x="26" y="92" width="28" height="8" rx="3.5" fill="url(#goldCapGrad)" />
+        <circle cx="40" cy="105" r="4" fill="#ffd452" />
+        <line x1="34" y1="106" x2="31" y2="137" stroke="#ffd452" stroke-width="2" />
+        <line x1="40" y1="108" x2="40" y2="142" stroke="#ff3b30" stroke-width="3" />
+        <line x1="46" y1="106" x2="49" y2="137" stroke="#ffd452" stroke-width="2" />
+      </svg>
+    </div>
+
+    <!-- Top Ornaments Strip -->
+    <div class="flex justify-center items-center gap-2 sm:gap-3.5 text-xs sm:text-sm mb-1.5">
+      <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-950 to-red-900 border border-amber-400/60 text-amber-200 font-bold shadow">🧧 Lì Xì Đầu Năm</span>
+      <span class="opacity-80">🌸</span>
+      <span class="hidden sm:inline text-amber-300/70">✦</span>
+      <span class="opacity-80">🌼</span>
+      <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-900 to-red-950 border border-amber-400/60 text-amber-200 font-bold shadow">💰 Khai Xuân Đắc Lộc</span>
+    </div>
+
+    <!-- Main 3D Gold Heading & Crisp Subtitle -->
+    <div class="text-center max-w-3xl mx-auto px-12">
+      <h1 class="gold-title-3d text-2xl sm:text-4xl md:text-5xl font-black uppercase leading-tight">
+        XỔ LÔ TÔ NGÀY TẾT
+      </h1>
+      <p class="text-amber-200/95 text-xs sm:text-sm md:text-base font-semibold mt-1 tracking-wide drop-shadow">
+        Chúc mừng năm mới • Vạn sự như ý • Lô tô trúng lớn!
+      </p>
+    </div>
+  </header>
+
+  <!-- Main Interactive Game Container -->
+  <main class="relative z-10 w-full max-w-6xl mx-auto px-2.5 sm:px-5 pb-8 flex-1 flex flex-col gap-5">
+
+    <!-- 3D Machine Stage Wrapper -->
+    <section class="lacquer-panel relative w-full rounded-3xl p-2.5 sm:p-4 overflow-hidden">
+
+      <!-- Decorative Corner Gold Filigree Accents -->
+      <div class="pointer-events-none absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-amber-300/70 rounded-tl-lg"></div>
+      <div class="pointer-events-none absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-amber-300/70 rounded-tr-lg"></div>
+      <div class="pointer-events-none absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-amber-300/70 rounded-bl-lg"></div>
+      <div class="pointer-events-none absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-amber-300/70 rounded-br-lg"></div>
+
+      <!-- Top Quick Toolbar (Sound, Auto-Spin, History 90) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+        <div class="flex items-center gap-2">
+          <span class="px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/25 to-red-900/40 border border-amber-400/50 text-amber-100 text-xs font-bold shadow-inner">
+            Đã xổ: <strong id="drawnCountText" class="text-amber-300 font-black">0</strong>/90
+          </span>
+          <span class="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-950/80 border border-amber-400/30 text-amber-200/90 text-xs">
+            Ống hiện tại: <strong id="trayCycleText" class="text-amber-300 font-extrabold">0/5</strong>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button id="autoSpinBtn" type="button" class="px-3 py-1.5 rounded-full bg-amber-950/90 hover:bg-amber-900 border border-amber-400/55 text-amber-200 text-xs font-bold flex items-center gap-1.5 shadow transition cursor-pointer">
+            <span id="autoSpinIcon">⏱️</span>
+            <span id="autoSpinLabel">Tự động quay</span>
+          </button>
+
+          <button id="openBoardBtn" type="button" class="px-3 py-1.5 rounded-full bg-amber-950/90 hover:bg-amber-900 border border-amber-400/55 text-amber-200 text-xs font-bold flex items-center gap-1.5 shadow transition cursor-pointer">
+            <span>📋</span>
+            <span>Bảng 90 số</span>
+          </button>
+
+          <button id="soundToggleBtn" type="button" class="px-3 py-1.5 rounded-full bg-amber-950/90 hover:bg-amber-900 border border-amber-400/55 text-amber-200 text-xs font-bold flex items-center gap-1 shadow transition cursor-pointer" title="Bật/Tắt âm thanh">
+            <span id="soundIcon">🔊</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- High-Resolution 3D Canvas Stage -->
+      <div id="canvasStageWrapper" class="relative w-full aspect-[16/10] sm:aspect-[16/9] max-h-[510px] mx-auto rounded-2xl overflow-hidden border border-amber-400/25 shadow-inner bg-gradient-to-b from-[#290904]/70 via-[#1f0603]/50 to-[#140301]/80">
+        <canvas id="machine3DCanvas" class="w-full h-full block"></canvas>
+
+        <!-- Compact Digital LED Notification Box ("SỐ VỪA XỔ") mounted cleanly on the right end of the overhead glass pipe -->
+        <div id="ledMountingBox" class="absolute top-[2.5%] right-[1.5%] sm:right-[2%] w-[114px] sm:w-[144px] rounded-2xl bg-gradient-to-b from-[#330b05]/95 to-[#140301]/98 border-2 border-amber-400 px-2 py-1.5 sm:px-2.5 sm:py-2 shadow-[0_12px_30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,245,190,0.45)] backdrop-blur-md z-20">
+          <div class="flex items-center justify-between gap-1 mb-1">
+            <span class="text-[8.5px] sm:text-[10px] font-black tracking-wider text-amber-300 uppercase flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#ffd452] animate-ping"></span>
+              SỐ VỪA XỔ
+            </span>
+          </div>
+          <div class="rounded-xl bg-[#090201] border border-amber-400/45 py-1 sm:py-1.5 text-center shadow-[inset_0_2px_10px_rgba(0,0,0,0.95)]">
+            <span id="latestLedNumber" class="led-glow text-xl sm:text-3xl font-black text-amber-300 tracking-widest">
+              --
+            </span>
+          </div>
+          <div id="rhymeCaption" class="mt-1 text-[8.5px] sm:text-[10px] text-amber-100/95 text-center leading-tight line-clamp-2 min-h-[22px] flex items-center justify-center font-medium">
+            Nhấn QUAY SỐ để bắt đầu!
+          </div>
+        </div>
+
+        <!-- Interactive Overlay Controls Aligned onto the 3D Pedestal Base -->
+        <div class="absolute bottom-[3.2%] inset-x-[6%] sm:inset-x-[9%] h-[11.8%] flex items-center justify-between gap-2 sm:gap-4 z-20">
+          <!-- Left Large Gold 3D Button: QUAY SỐ -->
+          <button id="spinBtn" type="button" class="btn-gold-3d w-[43%] h-full rounded-xl font-black text-xs sm:text-base md:text-lg tracking-wider uppercase flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer">
+            <span>🎱</span>
+            <span id="spinBtnLabel">QUAY SỐ</span>
+          </button>
+
+          <!-- Right Bet Selector Pill: Mức cược -->
+          <div class="flex-1 h-full rounded-full bg-gradient-to-b from-[#2b0a05]/95 to-[#140301]/98 border-2 border-amber-400/85 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,240,180,0.3)]">
+            <div class="flex items-center gap-1.5 text-[11px] sm:text-sm md:text-base font-extrabold text-amber-200 truncate">
+              <span>💵</span>
+              <span class="hidden xs:inline">Mức cược:</span>
+              <span id="betDisplayValue" class="text-amber-300">5.000đ/vé</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" data-bet="5000" class="bet-chip px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-black bg-amber-400 text-red-950 shadow transition cursor-pointer">5K</button>
+              <button type="button" data-bet="10000" class="bet-chip px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold bg-amber-950/90 text-amber-200 border border-amber-400/40 hover:bg-amber-800 transition cursor-pointer">10K</button>
+              <button type="button" data-bet="20000" class="bet-chip px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold bg-amber-950/90 text-amber-200 border border-amber-400/40 hover:bg-amber-800 transition cursor-pointer">20K</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Status Line -->
+      <div class="mt-2.5 flex justify-center">
+        <p id="statusLine" class="px-4 py-1 rounded-full bg-black/35 border border-amber-400/20 text-xs sm:text-sm font-semibold text-amber-100/95 tracking-wide">
+          Sẵn sàng - Chờ lượt xổ đầu tiên
+        </p>
+      </div>
+    </section>
+
+    <!-- Lower Section: Authentic Vietnamese 9x9 Lô Tô Ticket & KINH Claim -->
+    <section class="ticket-paper-card rounded-3xl text-[#3b0c03] p-3.5 sm:p-6">
+      <!-- Ticket Header & Actions -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3.5 pb-3 border-b-2 border-red-900/20">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-3 py-1 rounded-lg bg-gradient-to-r from-red-900 to-red-700 text-amber-200 text-xs font-black uppercase tracking-wider shadow-sm">
+              VÉ LÔ TÔ TẾT 9×9
+            </span>
+            <span id="ticketCode" class="text-xs font-extrabold text-red-900/85 bg-amber-300/45 px-2.5 py-0.5 rounded-md border border-red-900/15">Mã vé: #XUÂN-2026</span>
+            <span class="text-xs font-bold text-emerald-900 bg-emerald-500/20 border border-emerald-700/35 px-2.5 py-0.5 rounded-full">
+              Thưởng KINH: <strong id="prizeDisplay">50.000đ</strong>
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-red-950/85 mt-1.5">
+            Đánh dấu đủ <strong>5 số trên cùng 1 hàng ngang</strong> để bấm nút <strong>HÔ KINH!</strong> nhận lộc đầu năm.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <label class="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-red-950 bg-amber-300/60 hover:bg-amber-300/80 px-3 py-2 rounded-xl border border-red-900/25 shadow-sm transition cursor-pointer">
+            <input id="autoMarkCheck" type="checkbox" checked class="w-4 h-4 accent-red-700 rounded cursor-pointer" />
+            <span>Tự động dò vé</span>
+          </label>
+
+          <button id="changeTicketBtn" type="button" class="px-3.5 py-2 rounded-xl bg-gradient-to-b from-amber-100 to-amber-300 hover:brightness-105 border-2 border-red-900/30 text-red-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+            <span>🎟️</span>
+            <span>Đổi vé khác</span>
+          </button>
+
+          <button id="resetRoundBtn" type="button" class="px-3.5 py-2 rounded-xl bg-red-900/10 hover:bg-red-900/20 border border-red-900/30 text-red-950 font-bold text-xs sm:text-sm transition cursor-pointer">
+            Ván mới
+          </button>
+
+          <button id="kinhClaimBtn" type="button" disabled class="btn-crimson-3d py-2.5 px-5 sm:px-6 rounded-2xl font-black text-sm sm:text-base tracking-wider uppercase flex items-center gap-2 cursor-pointer">
+            <span>🎊</span>
+            <span>HÔ KINH!</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Recent 5 Numbers Quick Strip -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5 px-3 py-2 rounded-2xl bg-red-950/10 border border-red-900/20 text-xs">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-extrabold text-red-950">Các số vừa xổ gần đây:</span>
+          <div id="recentStrip" class="flex items-center gap-1.5">
+            <span class="text-red-900/50 italic">Chưa có số nào</span>
+          </div>
+        </div>
+        <span class="text-[11px] font-semibold text-red-900/80">Bấm trực tiếp vào số trên vé để đóng dấu hoa mai đỏ</span>
+      </div>
+
+      <!-- 3 Ticket Blocks (Each 3x9 = 9 rows total) -->
+      <div id="ticketBlocksContainer" class="space-y-3"></div>
+    </section>
+
+  </main>
+
+  <!-- Modal: Full 90-Number Master Board -->
+  <div id="masterBoardModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="lacquer-panel w-full max-w-2xl rounded-3xl p-5">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-amber-400/30">
+        <h3 class="text-lg sm:text-xl font-black text-amber-300 uppercase tracking-wide">Bảng Dò Toàn Bộ 90 Số</h3>
+        <button id="closeMasterBoardBtn" type="button" class="w-8 h-8 rounded-full bg-amber-400/20 hover:bg-amber-400/40 text-amber-200 font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="master90Grid" class="grid grid-cols-10 gap-1.5 sm:gap-2"></div>
+      <div class="mt-4 flex justify-between items-center text-xs text-amber-200/85">
+        <span>Viên bi vàng sáng: Số đã xổ ra khỏi lồng</span>
+        <button id="closeMasterBoardBtn2" type="button" class="btn-gold-3d px-4 py-2 rounded-xl font-bold text-xs cursor-pointer">Đóng bảng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Celebration / Custom Alert Box -->
+  <div id="celebrationModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#a81414] to-[#470505] border-4 border-amber-300 p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+      <div id="celEmoji" class="text-5xl mb-2">🎊🧧🎊</div>
+      <h2 id="celTitle" class="gold-title-3d text-2xl sm:text-3xl font-black uppercase mb-2">CHÚC MỪNG KINH!</h2>
+      <p id="celMessage" class="text-amber-100 text-sm sm:text-base leading-relaxed mb-5"></p>
+      <div class="flex justify-center gap-3">
+        <button id="celNewGameBtn" type="button" class="btn-gold-3d px-6 py-3 rounded-xl font-black text-sm uppercase cursor-pointer">
+          Chơi ván mới
+        </button>
+        <button id="celKeepWatchingBtn" type="button" class="px-5 py-3 rounded-xl bg-red-950/85 border border-amber-400/50 text-amber-200 font-bold text-sm cursor-pointer">
+          Xem tiếp
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * XỔ LÔ TÔ NGÀY TẾT 3D - Studio-Grade Visuals & Physics Engine
+     */
+
+    // --- Core Game State ---
+    const TOTAL_NUMBERS = 90;
+    let remainingPool = [];
+    let drawnHistory = [];
+    let slotStacks = [[], [], [], [], []];
+    let gateOpenAmount = [0, 0, 0, 0, 0];
+    let activeTravelingBall = null;
+    let isSpinning = false;
+    let autoSpinInterval = null;
+    let soundOn = true;
+    let betAmount = 5000;
+    let ticketMatrix = [];
+    let stampedSet = new Set();
+    let roundWon = false;
+
+    // Traditional Vietnamese Lô Tô Rhymes
+    const raoLoTo = {
+      1: "Con số một, khởi đầu năm mới vạn sự hanh thông!",
+      2: "Hai con vịt bầu, lạch bạch đón xuân sang!",
+      3: "Số ba tài lộc, cả nhà sung túc an vui!",
+      5: "Năm ngón tay ngoan, phát tài phát lộc!",
+      6: "Lục bát giao duyên, tình duyên phơi phới!",
+      8: "Số tám phát tài, tiền vô như nước!",
+      9: "Số chín trường cửu, vĩnh kết đồng tâm!",
+      10: "Mười phân vẹn mười, chúc mừng năm mới!",
+      15: "Rằm tháng Giêng trăng tròn sáng tỏ!",
+      18: "Tuổi trăng tròn mười tám đôi mươi!",
+      22: "Hai con thiên nga, song hỷ lâm môn!",
+      33: "Ba mươi ba, tiền vàng vào đầy nhà!",
+      39: "Thần tài nhỏ gõ cửa đầu năm!",
+      50: "Năm mươi nửa thế kỷ, phúc thọ đầy tràn!",
+      66: "Lộc lộc đầy nhà, an khang thịnh vượng!",
+      68: "Lộc phát quanh năm, làm ăn tấn tới!",
+      79: "Thần tài lớn mang vàng tới cửa!",
+      86: "Phát lộc đầu xuân, vạn sự cát tường!",
+      88: "Song phát đại cát, phú quý vinh hoa!",
+      90: "Chín mươi tròn trĩnh, viên mãn cả năm!"
+    };
+
+    function pad2(n) {
+      return n < 10 ? '0' + n : '' + n;
+    }
+
+    function formatVND(amount) {
+      return amount.toLocaleString('vi-VN') + 'đ';
+    }
+
+    // --- Ambient Golden Bokeh & Petal Particles ---
+    const ambientCanvas = document.getElementById('ambientParticles');
+    const aCtx = ambientCanvas.getContext('2d');
+    let bokehItems = [];
+
+    function initAmbientParticles() {
+      ambientCanvas.width = window.innerWidth;
+      ambientCanvas.height = window.innerHeight;
+      bokehItems = Array.from({ length: 28 }, () => ({
+        x: Math.random() * ambientCanvas.width,
+        y: Math.random() * ambientCanvas.height,
+        r: 1.5 + Math.random() * 3.5,
+        vy: -0.15 - Math.random() * 0.35,
+        vx: (Math.random() - 0.5) * 0.25,
+        phase: Math.random() * Math.PI * 2,
+        isPetal: Math.random() > 0.68
+      }));
+    }
+
+    function renderAmbientParticles(now) {
+      aCtx.clearRect(0, 0, ambientCanvas.width, ambientCanvas.height);
+      const t = now * 0.0015;
+      for (let i = 0; i < bokehItems.length; i++) {
+        const p = bokehItems[i];
+        p.x += p.vx + Math.sin(t + p.phase) * 0.15;
+        p.y += p.vy;
+        if (p.y < -15) {
+          p.y = ambientCanvas.height + 15;
+          p.x = Math.random() * ambientCanvas.width;
+        }
+        const alpha = 0.25 + 0.35 * Math.sin(t * 1.4 + p.phase);
+        aCtx.save();
+        if (p.isPetal) {
+          aCtx.translate(p.x, p.y);
+          aCtx.rotate(t + p.phase);
+          aCtx.fillStyle = `rgba(255, 196, 180, ${alpha * 0.7})`;
+          aCtx.beginPath();
+          aCtx.ellipse(0, 0, p.r * 1.4, p.r * 0.75, 0, 0, Math.PI * 2);
+          aCtx.fill();
+        } else {
+          const g = aCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.5);
+          g.addColorStop(0, `rgba(255, 236, 150, ${alpha})`);
+          g.addColorStop(1, 'rgba(255, 180, 40, 0)');
+          aCtx.fillStyle = g;
+          aCtx.beginPath();
+          aCtx.arc(p.x, p.y, p.r * 2.5, 0, Math.PI * 2);
+          aCtx.fill();
+        }
+        aCtx.restore();
+      }
+    }
+
+    // --- Web Audio API Sound Effects ---
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playNote(freq, type, duration, vol, delay = 0) {
+      if (!soundOn) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+        gain.gain.setValueAtTime(0.001, audioCtx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(vol, audioCtx.currentTime + delay + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + delay);
+        osc.stop(audioCtx.currentTime + delay + duration + 0.02);
+      } catch (e) {}
+    }
+
+    function sfxBallMix() {
+      for (let i = 0; i < 11; i++) {
+        playNote(170 + (i % 5) * 48, 'triangle', 0.065, 0.09, i * 0.055);
+      }
+    }
+
+    function sfxTubeWhoosh() {
+      playNote(340, 'sine', 0.22, 0.08, 0);
+      playNote(520, 'sine', 0.24, 0.09, 0.12);
+    }
+
+    function sfxGateDrop() {
+      playNote(740, 'sine', 0.11, 0.14, 0);
+      playNote(290, 'triangle', 0.18, 0.18, 0.07);
+    }
+
+    function sfxStamp() {
+      playNote(587.33, 'sine', 0.11, 0.13, 0);
+      playNote(880, 'sine', 0.16, 0.13, 0.05);
+    }
+
+    function sfxKinhWin() {
+      const melody = [523.25, 659.25, 783.99, 1046.5, 880, 1046.5];
+      melody.forEach((f, i) => playNote(f, 'triangle', 0.28, 0.22, i * 0.11));
+    }
+
+    // --- 3D Canvas Setup & Physics Balls ---
+    const machineCanvas = document.getElementById('machine3DCanvas');
+    const mCtx = machineCanvas.getContext('2d');
+    let simBalls = [];
+    let airTurbulence = 0;
+
+    function initSimBalls() {
+      simBalls = [];
+      const ballNormR = 0.068;
+      const maxCenterDist = 1 - ballNormR - 0.025;
+      const spacing = ballNormR * 2.02;
+      const positions = [];
+
+      let row = 0;
+      let y = maxCenterDist - ballNormR * 0.2;
+      while (positions.length < TOTAL_NUMBERS && y > -maxCenterDist) {
+        const halfChord = Math.sqrt(Math.max(0, maxCenterDist * maxCenterDist - y * y));
+        const xOffset = (row % 2) * (spacing * 0.5);
+        for (let x = -halfChord + ballNormR * 0.5 + xOffset; x <= halfChord - ballNormR * 0.5; x += spacing) {
+          if (Math.hypot(x, y) <= maxCenterDist && positions.length < TOTAL_NUMBERS) {
+            positions.push({ nx: x, ny: y });
+          }
+        }
+        y -= spacing * 0.88;
+        row++;
+      }
+
+      for (let i = 1; i <= TOTAL_NUMBERS; i++) {
+        const pos = positions[i - 1] || {
+          nx: (Math.random() - 0.5) * 0.5,
+          ny: 0.2 + Math.random() * 0.4
+        };
+        simBalls.push({
+          num: i,
+          nx: pos.nx,
+          ny: pos.ny,
+          vx: 0,
+          vy: 0,
+          active: true
+        });
+      }
+    }
+
+    function resizeMachineCanvas() {
+      const wrapper = document.getElementById('canvasStageWrapper');
+      if (!wrapper) return;
+      const rect = wrapper.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      machineCanvas.width = Math.max(320, Math.floor(rect.width * dpr));
+      machineCanvas.height = Math.max(200, Math.floor(rect.height * dpr));
+      initAmbientParticles();
+    }
+
+    function stepBallPhysics() {
+      const ballNormR = 0.068;
+      const maxCenterDist = 1 - ballNormR - 0.025;
+
+      if (airTurbulence > 0) {
+        airTurbulence = Math.max(0, airTurbulence - 0.016);
+      }
+
+      if (airTurbulence <= 0 && !isSpinning) {
+        for (let i = 0; i < simBalls.length; i++) {
+          simBalls[i].vx = 0;
+          simBalls[i].vy = 0;
+        }
+        return;
+      }
+
+      for (let i = 0; i < simBalls.length; i++) {
+        const b = simBalls[i];
+        if (!b.active) continue;
+
+        if (airTurbulence > 0.15) {
+          b.vx += (Math.random() - 0.5) * 0.024 * airTurbulence;
+          b.vy += (Math.random() - 0.62) * 0.027 * airTurbulence;
+        } else {
+          b.vy += 0.0045;
+          b.vx *= 0.82;
+          b.vy *= 0.82;
+        }
+
+        const spd = Math.hypot(b.vx, b.vy);
+        const cap = airTurbulence > 0.15 ? 0.068 : 0.028;
+        if (spd > cap) {
+          b.vx = (b.vx / spd) * cap;
+          b.vy = (b.vy / spd) * cap;
+        }
+
+        b.nx += b.vx;
+        b.ny += b.vy;
+
+        const dist = Math.hypot(b.nx, b.ny);
+        if (dist > maxCenterDist && dist > 0.0001) {
+          const ux = b.nx / dist;
+          const uy = b.ny / dist;
+          b.nx = ux * maxCenterDist;
+          b.ny = uy * maxCenterDist;
+          const dot = b.vx * ux + b.vy * uy;
+          b.vx = (b.vx - 2 * dot * ux) * 0.55;
+          b.vy = (b.vy - 2 * dot * uy) * 0.55;
+        }
+      }
+
+      // Elastic momentum exchange + positional separation for natural billiards bounce
+      for (let iter = 0; iter < 4; iter++) {
+        for (let i = 0; i < simBalls.length; i++) {
+          const b1 = simBalls[i];
+          if (!b1.active) continue;
+          for (let j = i + 1; j < simBalls.length; j++) {
+            const b2 = simBalls[j];
+            if (!b2.active) continue;
+            const dx = b2.nx - b1.nx;
+            const dy = b2.ny - b1.ny;
+            const d = Math.hypot(dx, dy);
+            const minD = ballNormR * 2.02;
+            if (d < minD && d > 0.0001) {
+              const push = (minD - d) * 0.5;
+              const ux = dx / d;
+              const uy = dy / d;
+              b1.nx -= ux * push;
+              b1.ny -= uy * push;
+              b2.nx += ux * push;
+              b2.ny += uy * push;
+
+              if (iter === 0) {
+                const rvx = b2.vx - b1.vx;
+                const rvy = b2.vy - b1.vy;
+                const velAlongNormal = rvx * ux + rvy * uy;
+                if (velAlongNormal < 0) {
+                  const impulse = -0.82 * velAlongNormal;
+                  b1.vx -= impulse * ux;
+                  b1.vy -= impulse * uy;
+                  b2.vx += impulse * ux;
+                  b2.vy += impulse * uy;
+                }
+              }
+            }
+          }
+          const dWall = Math.hypot(b1.nx, b1.ny);
+          if (dWall > maxCenterDist && dWall > 0.0001) {
+            b1.nx = (b1.nx / dWall) * maxCenterDist;
+            b1.ny = (b1.ny / dWall) * maxCenterDist;
+          }
+        }
+      }
+    }
+
+    // Helper: Draw Studio-Lit 3D Golden Numbered Ball with Rim Bounce Light
+    function drawGoldenBall(ctx, x, y, r, num, alpha = 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Ambient contact shadow
+      ctx.beginPath();
+      ctx.arc(x + r * 0.14, y + r * 0.2, r * 1.02, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(20, 4, 1, 0.42)';
+      ctx.fill();
+
+      // Multi-stop metallic gold sphere gradient
+      const grad = ctx.createRadialGradient(x - r * 0.34, y - r * 0.36, r * 0.08, x, y, r);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.22, '#fff09e');
+      grad.addColorStop(0.58, '#f2b127');
+      grad.addColorStop(0.88, '#b56c08');
+      grad.addColorStop(1, '#784002');
+
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Warm rim bounce light at bottom-right
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.94, 0.2, Math.PI * 0.85);
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.48)';
+      ctx.lineWidth = Math.max(1, r * 0.08);
+      ctx.stroke();
+
+      // Crisp inner medallion ring
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.74, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 249, 224, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(110, 42, 4, 0.52)';
+      ctx.lineWidth = Math.max(1, r * 0.075);
+      ctx.stroke();
+
+      // Glossy top-left specular highlight
+      ctx.beginPath();
+      ctx.ellipse(x - r * 0.3, y - r * 0.34, r * 0.27, r * 0.14, -Math.PI / 4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.fill();
+
+      // Number Text
+      ctx.fillStyle = '#330b01';
+      ctx.font = `900 ${Math.max(8, Math.floor(r * 0.92))}px "Be Vietnam Pro", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(pad2(num), x, y + r * 0.05);
+
+      ctx.restore();
+    }
+
+    // Helper: Draw Borosilicate Glass Tube with Multi-Layer Specular Reflections
+    function strokeGlassTube(ctx, drawPathFn, outerWidth) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // 1. Deep drop shadow
+      drawPathFn(ctx);
+      ctx.strokeStyle = 'rgba(22, 5, 2, 0.55)';
+      ctx.lineWidth = outerWidth + 5;
+      ctx.stroke();
+
+      // 2. Outer warm gold-tinted glass wall
+      drawPathFn(ctx);
+      ctx.strokeStyle = 'rgba(255, 232, 168, 0.68)';
+      ctx.lineWidth = outerWidth;
+      ctx.stroke();
+
+      // 3. Translucent glass thickness
+      drawPathFn(ctx);
+      ctx.strokeStyle = 'rgba(255, 248, 230, 0.22)';
+      ctx.lineWidth = outerWidth * 0.86;
+      ctx.stroke();
+
+      // 4. Hollow dark interior channel
+      drawPathFn(ctx);
+      ctx.strokeStyle = 'rgba(42, 14, 7, 0.52)';
+      ctx.lineWidth = outerWidth * 0.66;
+      ctx.stroke();
+
+      // 5. Crisp upper glossy refraction streak
+      drawPathFn(ctx);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.lineWidth = outerWidth * 0.14;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // Main 3D Machine Render Loop
+    function render3DScene() {
+      const W = machineCanvas.width;
+      const H = machineCanvas.height;
+      mCtx.clearRect(0, 0, W, H);
+
+      // 0. Stage Ambient Floor Glow
+      const floorGlow = mCtx.createRadialGradient(W * 0.5, H * 0.85, W * 0.05, W * 0.5, H * 0.85, W * 0.52);
+      floorGlow.addColorStop(0, 'rgba(255, 196, 72, 0.22)');
+      floorGlow.addColorStop(0.6, 'rgba(180, 32, 18, 0.12)');
+      floorGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      mCtx.fillStyle = floorGlow;
+      mCtx.fillRect(0, 0, W, H);
+
+      // 1. 3D Lacquered Red & Gold Circular Podium Base
+      const podiumCenterX = W * 0.5;
+      const podiumCenterY = H * 0.87;
+      const podiumRx = W * 0.475;
+      const podiumRy = H * 0.125;
+
+      mCtx.save();
+      // Podium heavy contact shadow
+      mCtx.beginPath();
+      mCtx.ellipse(podiumCenterX, podiumCenterY + H * 0.028, podiumRx * 1.03, podiumRy * 1.08, 0, 0, Math.PI * 2);
+      mCtx.fillStyle = 'rgba(10, 2, 1, 0.82)';
+      mCtx.fill();
+
+      // Metallic gold bevel edge
+      const bevelGrad = mCtx.createLinearGradient(podiumCenterX - podiumRx, podiumCenterY, podiumCenterX + podiumRx, podiumCenterY);
+      bevelGrad.addColorStop(0, '#784404');
+      bevelGrad.addColorStop(0.25, '#ffd866');
+      bevelGrad.addColorStop(0.5, '#fff3b8');
+      bevelGrad.addColorStop(0.75, '#e09616');
+      bevelGrad.addColorStop(1, '#663802');
+
+      mCtx.beginPath();
+      mCtx.ellipse(podiumCenterX, podiumCenterY + H * 0.019, podiumRx, podiumRy, 0, 0, Math.PI * 2);
+      mCtx.fillStyle = '#3d0604';
+      mCtx.fill();
+      mCtx.lineWidth = Math.max(3, W * 0.004);
+      mCtx.strokeStyle = bevelGrad;
+      mCtx.stroke();
+
+      // Podium top glossy crimson surface
+      const podGrad = mCtx.createRadialGradient(podiumCenterX, podiumCenterY - podiumRy * 0.35, podiumRx * 0.06, podiumCenterX, podiumCenterY, podiumRx);
+      podGrad.addColorStop(0, '#cc221b');
+      podGrad.addColorStop(0.55, '#85100c');
+      podGrad.addColorStop(1, '#470503');
+      mCtx.beginPath();
+      mCtx.ellipse(podiumCenterX, podiumCenterY, podiumRx, podiumRy, 0, 0, Math.PI * 2);
+      mCtx.fillStyle = podGrad;
+      mCtx.fill();
+
+      // Double gold inlay decorative rings
+      mCtx.beginPath();
+      mCtx.ellipse(podiumCenterX, podiumCenterY, podiumRx * 0.92, podiumRy * 0.87, 0, 0, Math.PI * 2);
+      mCtx.strokeStyle = 'rgba(255, 216, 94, 0.78)';
+      mCtx.lineWidth = Math.max(2, W * 0.0028);
+      mCtx.setLineDash([W * 0.015, W * 0.007]);
+      mCtx.stroke();
+      mCtx.setLineDash([]);
+
+      mCtx.beginPath();
+      mCtx.ellipse(podiumCenterX, podiumCenterY, podiumRx * 0.87, podiumRy * 0.81, 0, 0, Math.PI * 2);
+      mCtx.strokeStyle = 'rgba(255, 216, 94, 0.32)';
+      mCtx.lineWidth = 1.2;
+      mCtx.stroke();
+      mCtx.restore();
+
+      // 2. Key Machine Geometry Coordinates
+      const sphereX = W * 0.265;
+      const sphereY = H * 0.515;
+      const sphereR = Math.min(W * 0.188, H * 0.325);
+
+      // Brass Pedestal Cradle supporting the glass sphere
+      mCtx.save();
+      const cradleTopY = sphereY + sphereR * 0.86;
+      const cradleBotY = podiumCenterY - podiumRy * 0.18;
+      const cradleTopW = sphereR * 0.72;
+      const cradleBotW = sphereR * 0.98;
+
+      const cradleGrad = mCtx.createLinearGradient(sphereX - cradleBotW * 0.5, cradleTopY, sphereX + cradleBotW * 0.5, cradleTopY);
+      cradleGrad.addColorStop(0, '#6e3c03');
+      cradleGrad.addColorStop(0.3, '#ffdf78');
+      cradleGrad.addColorStop(0.55, '#d98f16');
+      cradleGrad.addColorStop(0.85, '#ffe89e');
+      cradleGrad.addColorStop(1, '#5e3202');
+
+      mCtx.beginPath();
+      mCtx.moveTo(sphereX - cradleTopW * 0.5, cradleTopY);
+      mCtx.lineTo(sphereX + cradleTopW * 0.5, cradleTopY);
+      mCtx.lineTo(sphereX + cradleBotW * 0.5, cradleBotY);
+      mCtx.quadraticCurveTo(sphereX, cradleBotY + H * 0.025, sphereX - cradleBotW * 0.5, cradleBotY);
+      mCtx.closePath();
+      mCtx.fillStyle = cradleGrad;
+      mCtx.fill();
+      mCtx.strokeStyle = '#fff3b8';
+      mCtx.lineWidth = 1.4;
+      mCtx.stroke();
+      mCtx.restore();
+
+      const collarTopY = sphereY - sphereR - H * 0.032;
+      const mainPipeY = collarTopY - H * 0.072;
+      const pipeOuterW = Math.max(18, sphereR * 0.21);
+
+      // Shifted cleanly to the right with balanced spacing
+      const slotsAreaLeft = W * 0.515;
+      const slotsAreaWidth = W * 0.245;
+      const slotSpacing = slotsAreaWidth / 4;
+      const slotXs = [0, 1, 2, 3, 4].map(i => slotsAreaLeft + i * slotSpacing);
+
+      const tubeTopY = H * 0.305;
+      const tubeBottomY = H * 0.818;
+      const tubeWidth = Math.min(slotSpacing * 0.7, W * 0.044);
+
+      const funnelTopY = mainPipeY + pipeOuterW * 0.5 + H * 0.006;
+      const funnelTopW = tubeWidth * 1.32;
+      const funnelNeckBottomY = tubeTopY + H * 0.002;
+      const funnelNeckW = tubeWidth * 0.64;
+
+      const ledBoxEl = document.getElementById('ledMountingBox');
+      let pipeEndX = slotXs[4] + pipeOuterW * 0.55;
+      if (ledBoxEl) {
+        const wrapperRect = machineCanvas.parentElement.getBoundingClientRect();
+        const boxRect = ledBoxEl.getBoundingClientRect();
+        if (wrapperRect.width > 0) {
+          const relLeft = (boxRect.left - wrapperRect.left) / wrapperRect.width;
+          pipeEndX = Math.max(slotXs[4] + pipeOuterW * 0.5, relLeft * W + 6);
+        }
+      }
+
+      // 3. Overhead Glass Pipe (Concentric Arc Elbow via arcTo)
+      const bendR = Math.min(pipeOuterW * 1.18, (collarTopY - mainPipeY) * 0.94);
+      strokeGlassTube(mCtx, (ctx) => {
+        ctx.beginPath();
+        ctx.moveTo(sphereX, collarTopY);
+        ctx.arcTo(sphereX, mainPipeY, pipeEndX, mainPipeY, bendR);
+        ctx.lineTo(pipeEndX, mainPipeY);
+      }, pipeOuterW);
+
+      // Gold Brass Flange Connecting Overhead Pipe to LED Box
+      mCtx.save();
+      const flangeX = pipeEndX - W * 0.013;
+      const flangeH = pipeOuterW * 1.28;
+      const flangeGrad = mCtx.createLinearGradient(flangeX, mainPipeY - flangeH * 0.5, flangeX, mainPipeY + flangeH * 0.5);
+      flangeGrad.addColorStop(0, '#fff2b2');
+      flangeGrad.addColorStop(0.5, '#d48d17');
+      flangeGrad.addColorStop(1, '#6e3f02');
+      mCtx.fillStyle = flangeGrad;
+      mCtx.beginPath();
+      mCtx.roundRect(flangeX, mainPipeY - flangeH * 0.5, W * 0.015, flangeH, 4);
+      mCtx.fill();
+      mCtx.strokeStyle = '#fff8cf';
+      mCtx.lineWidth = 1.3;
+      mCtx.stroke();
+      mCtx.restore();
+
+      // 5 Longer Bottom Drop-Hatches
+      const pipeFloorY = mainPipeY + pipeOuterW * 0.44;
+      const hatchWidth = funnelTopW * 0.92;
+
+      for (let i = 0; i < 5; i++) {
+        const sx = slotXs[i];
+        const openAmt = gateOpenAmount[i];
+        const hingeX = sx - hatchWidth * 0.5;
+
+        mCtx.save();
+        if (openAmt > 0.04) {
+          mCtx.fillStyle = `rgba(18, 4, 1, ${0.45 + openAmt * 0.5})`;
+          mCtx.beginPath();
+          mCtx.roundRect(hingeX, mainPipeY + pipeOuterW * 0.18, hatchWidth, pipeOuterW * 0.34, 3);
+          mCtx.fill();
+        }
+
+        mCtx.translate(hingeX, pipeFloorY);
+        mCtx.rotate(openAmt * 1.05);
+
+        const hatchGrad = mCtx.createLinearGradient(0, -3, 0, 5);
+        hatchGrad.addColorStop(0, '#fff5bd');
+        hatchGrad.addColorStop(0.5, '#e8a828');
+        hatchGrad.addColorStop(1, '#854e04');
+        mCtx.fillStyle = hatchGrad;
+        mCtx.beginPath();
+        mCtx.roundRect(0, -2.5, hatchWidth, 5, 2.5);
+        mCtx.fill();
+        mCtx.strokeStyle = 'rgba(255, 252, 220, 0.9)';
+        mCtx.lineWidth = 1;
+        mCtx.stroke();
+        mCtx.restore();
+      }
+
+      // 4. 5 Rosewood Collection Tubes (01..05) with Brass Collars
+      for (let i = 0; i < 5; i++) {
+        const sx = slotXs[i];
+        const tx = sx - tubeWidth * 0.5;
+        const th = tubeBottomY - tubeTopY;
+
+        mCtx.save();
+        // Contact shadow
+        mCtx.beginPath();
+        mCtx.ellipse(sx, tubeBottomY + H * 0.011, tubeWidth * 0.65, H * 0.015, 0, 0, Math.PI * 2);
+        mCtx.fillStyle = 'rgba(12, 2, 1, 0.72)';
+        mCtx.fill();
+
+        // Cylindrical rosewood gradient
+        const woodGrad = mCtx.createLinearGradient(tx, tubeTopY, tx + tubeWidth, tubeTopY);
+        woodGrad.addColorStop(0, '#1f0906');
+        woodGrad.addColorStop(0.26, '#571f14');
+        woodGrad.addColorStop(0.52, '#3b130c');
+        woodGrad.addColorStop(0.82, '#290c07');
+        woodGrad.addColorStop(1, '#140503');
+
+        mCtx.fillStyle = woodGrad;
+        mCtx.beginPath();
+        mCtx.roundRect(tx, tubeTopY, tubeWidth, th, [4, 4, 6, 6]);
+        mCtx.fill();
+        mCtx.strokeStyle = 'rgba(255, 212, 110, 0.28)';
+        mCtx.lineWidth = 1;
+        mCtx.stroke();
+
+        // Vertical specular sheen on wood
+        mCtx.strokeStyle = 'rgba(255, 215, 165, 0.18)';
+        mCtx.lineWidth = 1.4;
+        mCtx.beginPath();
+        mCtx.moveTo(tx + tubeWidth * 0.26, tubeTopY + 8);
+        mCtx.lineTo(tx + tubeWidth * 0.26, tubeBottomY - 8);
+        mCtx.stroke();
+
+        // Top brass lip ring on wooden tube
+        mCtx.fillStyle = '#d99b26';
+        mCtx.fillRect(tx - 1, tubeTopY, tubeWidth + 2, 3);
+
+        // Gold base plaque & slot label ("01" .. "05")
+        const labelH = H * 0.038;
+        mCtx.fillStyle = '#180502';
+        mCtx.fillRect(tx + 1, tubeBottomY - labelH, tubeWidth - 2, labelH - 2);
+        mCtx.strokeStyle = '#e5a932';
+        mCtx.lineWidth = 1.5;
+        mCtx.beginPath();
+        mCtx.moveTo(tx, tubeBottomY - labelH);
+        mCtx.lineTo(tx + tubeWidth, tubeBottomY - labelH);
+        mCtx.stroke();
+
+        mCtx.fillStyle = '#ffe58f';
+        mCtx.font = `900 ${Math.max(10, Math.floor(tubeWidth * 0.34))}px "Be Vietnam Pro", sans-serif`;
+        mCtx.textAlign = 'center';
+        mCtx.textBaseline = 'middle';
+        mCtx.fillText(pad2(i + 1), sx, tubeBottomY - labelH * 0.48);
+
+        // Draw balls stacked inside this wooden slot
+        const stack = slotStacks[i];
+        const slotBallR = tubeWidth * 0.36;
+        for (let bIdx = 0; bIdx < stack.length; bIdx++) {
+          const by = tubeBottomY - labelH - slotBallR * 1.15 - bIdx * (slotBallR * 2.05);
+          if (by > tubeTopY + slotBallR) {
+            drawGoldenBall(mCtx, sx, by, slotBallR, stack[bIdx], 0.98);
+          }
+        }
+        mCtx.restore();
+      }
+
+      // 5. 5 Crystal Glass Funnels
+      for (let i = 0; i < 5; i++) {
+        const sx = slotXs[i];
+        const fConeBottomY = tubeTopY - H * 0.004;
+
+        mCtx.save();
+        const funnelGrad = mCtx.createLinearGradient(sx - funnelTopW * 0.5, funnelTopY, sx + funnelTopW * 0.5, fConeBottomY);
+        funnelGrad.addColorStop(0, 'rgba(255, 248, 224, 0.42)');
+        funnelGrad.addColorStop(0.45, 'rgba(255, 224, 150, 0.16)');
+        funnelGrad.addColorStop(1, 'rgba(255, 244, 210, 0.38)');
+
+        mCtx.beginPath();
+        mCtx.moveTo(sx - funnelTopW * 0.5, funnelTopY);
+        mCtx.lineTo(sx + funnelTopW * 0.5, funnelTopY);
+        mCtx.lineTo(sx + funnelNeckW * 0.5, fConeBottomY);
+        mCtx.lineTo(sx + funnelNeckW * 0.5, funnelNeckBottomY);
+        mCtx.lineTo(sx - funnelNeckW * 0.5, funnelNeckBottomY);
+        mCtx.lineTo(sx - funnelNeckW * 0.5, fConeBottomY);
+        mCtx.closePath();
+        mCtx.fillStyle = funnelGrad;
+        mCtx.fill();
+
+        mCtx.strokeStyle = 'rgba(255, 232, 160, 0.85)';
+        mCtx.lineWidth = 1.6;
+        mCtx.stroke();
+
+        // Top Gold Rim of Funnel
+        mCtx.beginPath();
+        mCtx.moveTo(sx - funnelTopW * 0.52, funnelTopY);
+        mCtx.lineTo(sx + funnelTopW * 0.52, funnelTopY);
+        mCtx.strokeStyle = '#ffeb99';
+        mCtx.lineWidth = 2.5;
+        mCtx.stroke();
+
+        // Inner Specular Highlight Line
+        mCtx.beginPath();
+        mCtx.moveTo(sx - funnelTopW * 0.34, funnelTopY + 3);
+        mCtx.lineTo(sx - funnelNeckW * 0.32, fConeBottomY);
+        mCtx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        mCtx.lineWidth = 1.5;
+        mCtx.stroke();
+        mCtx.restore();
+      }
+
+      // 6. 3D Crystal Mixing Sphere + 90 Golden Balls + Emerald Collar
+      mCtx.save();
+      // Sphere shadow on podium
+      mCtx.beginPath();
+      mCtx.ellipse(sphereX, podiumCenterY - podiumRy * 0.1, sphereR * 0.82, H * 0.025, 0, 0, Math.PI * 2);
+      mCtx.fillStyle = 'rgba(10, 2, 1, 0.72)';
+      mCtx.fill();
+
+      // Back interior glass depth gradient
+      const backSphereGrad = mCtx.createRadialGradient(sphereX - sphereR * 0.28, sphereY - sphereR * 0.32, sphereR * 0.08, sphereX, sphereY, sphereR);
+      backSphereGrad.addColorStop(0, 'rgba(255, 248, 224, 0.26)');
+      backSphereGrad.addColorStop(0.62, 'rgba(155, 95, 52, 0.16)');
+      backSphereGrad.addColorStop(0.9, 'rgba(72, 28, 12, 0.38)');
+      backSphereGrad.addColorStop(1, 'rgba(255, 216, 120, 0.45)');
+      mCtx.beginPath();
+      mCtx.arc(sphereX, sphereY, sphereR, 0, Math.PI * 2);
+      mCtx.fillStyle = backSphereGrad;
+      mCtx.fill();
+
+      // Clip inside glass sphere
+      mCtx.save();
+      mCtx.beginPath();
+      mCtx.arc(sphereX, sphereY, sphereR - 3, 0, Math.PI * 2);
+      mCtx.clip();
+
+      const actualBallR = sphereR * 0.068;
+      for (let i = 0; i < simBalls.length; i++) {
+        const b = simBalls[i];
+        if (!b.active) continue;
+        const bx = sphereX + b.nx * sphereR;
+        const by = sphereY + b.ny * sphereR;
+        drawGoldenBall(mCtx, bx, by, actualBallR, b.num, 1);
+      }
+
+      // Subtle inner bottom rim bounce reflection inside the globe
+      const innerRim = mCtx.createRadialGradient(sphereX, sphereY, sphereR * 0.76, sphereX, sphereY, sphereR);
+      innerRim.addColorStop(0, 'rgba(255, 220, 130, 0)');
+      innerRim.addColorStop(1, 'rgba(255, 224, 140, 0.22)');
+      mCtx.fillStyle = innerRim;
+      mCtx.fillRect(sphereX - sphereR, sphereY - sphereR, sphereR * 2, sphereR * 2);
+      mCtx.restore();
+
+      // Draw Traveling Ball (follows exact arcTo curve into pipe and drops down)
+      if (activeTravelingBall) {
+        const tb = activeTravelingBall;
+        const targetX = slotXs[tb.targetSlot];
+        let bx = sphereX;
+        let by = sphereY - sphereR * 0.4;
+
+        if (tb.phase === 'pipe') {
+          const t = tb.progress;
+          if (t < 0.14) {
+            const u = t / 0.14;
+            bx = sphereX;
+            by = (sphereY - sphereR * 0.25) - u * ((sphereY - sphereR * 0.25) - (mainPipeY + bendR));
+          } else if (t < 0.30) {
+            const u = (t - 0.14) / 0.16;
+            const ang = Math.PI + u * (Math.PI / 2);
+            bx = (sphereX + bendR) + Math.cos(ang) * bendR;
+            by = (mainPipeY + bendR) + Math.sin(ang) * bendR;
+          } else {
+            const u = (t - 0.30) / 0.70;
+            bx = (sphereX + bendR) + u * (targetX - (sphereX + bendR));
+            by = mainPipeY;
+          }
+        } else if (tb.phase === 'drop') {
+          const u = tb.progress;
+          bx = targetX;
+          by = mainPipeY + u * (tubeTopY + H * 0.06 - mainPipeY);
+        }
+
+        drawGoldenBall(mCtx, bx, by, pipeOuterW * 0.34, tb.num, 1);
+      }
+
+      // Front glass sphere rim & dual studio highlights
+      mCtx.beginPath();
+      mCtx.arc(sphereX, sphereY, sphereR, 0, Math.PI * 2);
+      mCtx.strokeStyle = 'rgba(255, 236, 180, 0.72)';
+      mCtx.lineWidth = Math.max(2.5, sphereR * 0.025);
+      mCtx.stroke();
+
+      // Primary top-left window highlight
+      mCtx.beginPath();
+      mCtx.ellipse(sphereX - sphereR * 0.34, sphereY - sphereR * 0.42, sphereR * 0.33, sphereR * 0.13, -Math.PI / 5, 0, Math.PI * 2);
+      mCtx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+      mCtx.fill();
+
+      // Secondary bottom-right crescent reflection
+      mCtx.beginPath();
+      mCtx.arc(sphereX, sphereY, sphereR * 0.91, 0.28, 1.15);
+      mCtx.strokeStyle = 'rgba(255, 232, 160, 0.28)';
+      mCtx.lineWidth = Math.max(2, sphereR * 0.022);
+      mCtx.lineCap = 'round';
+      mCtx.stroke();
+
+      // Jade-Emerald & Gold Connector Collar at top of sphere
+      const collarW = pipeOuterW * 1.52;
+      const collarH = H * 0.044;
+      const collarGrad = mCtx.createLinearGradient(sphereX - collarW * 0.5, collarTopY, sphereX + collarW * 0.5, collarTopY);
+      collarGrad.addColorStop(0, '#0a4722');
+      collarGrad.addColorStop(0.32, '#34d16c');
+      collarGrad.addColorStop(0.68, '#198741');
+      collarGrad.addColorStop(1, '#083318');
+
+      mCtx.fillStyle = collarGrad;
+      mCtx.beginPath();
+      mCtx.roundRect(sphereX - collarW * 0.5, collarTopY, collarW, collarH, 6);
+      mCtx.fill();
+      mCtx.strokeStyle = '#ffd866';
+      mCtx.lineWidth = 1.6;
+      mCtx.stroke();
+      mCtx.restore();
+    }
+
+    // Animation Loop
+    let lastFrameTime = performance.now();
+    function animationLoop(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      renderAmbientParticles(now);
+      stepBallPhysics();
+
+      if (activeTravelingBall) {
+        const tb = activeTravelingBall;
+        const slotIdx = tb.targetSlot;
+
+        if (tb.phase === 'pipe') {
+          tb.progress += dt / 1.65;
+          if (tb.progress > 0.72) {
+            gateOpenAmount[slotIdx] = Math.min(1, (tb.progress - 0.72) / 0.28);
+          }
+          if (tb.progress >= 1) {
+            tb.phase = 'drop';
+            tb.progress = 0;
+            gateOpenAmount[slotIdx] = 1;
+            sfxGateDrop();
+          }
+        } else if (tb.phase === 'drop') {
+          tb.progress += dt / 0.62;
+          if (tb.progress >= 1) {
+            if (slotStacks[slotIdx].length >= 6) {
+              slotStacks[slotIdx].shift();
+            }
+            slotStacks[slotIdx].push(tb.num);
+            activeTravelingBall = null;
+            finalizeDrawStep(tb.num, slotIdx);
+          }
+        }
+      } else {
+        for (let i = 0; i < 5; i++) {
+          if (gateOpenAmount[i] > 0) {
+            gateOpenAmount[i] = Math.max(0, gateOpenAmount[i] - dt * 3.2);
+          }
+        }
+      }
+
+      render3DScene();
+      requestAnimationFrame(animationLoop);
+    }
+
+    // --- Vietnamese 9x9 Lô Tô Ticket Generator ---
+    function generateVietnameseTicket() {
+      const grid = Array.from({ length: 9 }, () => Array(9).fill(null));
+      const colRanges = [
+        [1, 9], [10, 19], [20, 29], [30, 39], [40, 49],
+        [50, 59], [60, 69], [70, 79], [80, 90]
+      ];
+
+      let valid = false;
+      while (!valid) {
+        for (let r = 0; r < 9; r++) grid[r].fill(null);
+        const colCounts = Array(9).fill(0);
+
+        for (let r = 0; r < 9; r++) {
+          const cols = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 5);
+          cols.forEach(c => {
+            grid[r][c] = 1;
+            colCounts[c]++;
+          });
+        }
+
+        valid = colCounts.every(cnt => cnt >= 3 && cnt <= 7);
+      }
+
+      for (let c = 0; c < 9; c++) {
+        const [minV, maxV] = colRanges[c];
+        const pool = [];
+        for (let v = minV; v <= maxV; v++) pool.push(v);
+        pool.sort(() => Math.random() - 0.5);
+
+        const targetRows = [];
+        for (let r = 0; r < 9; r++) {
+          if (grid[r][c] === 1) targetRows.push(r);
+        }
+        const chosenNums = pool.slice(0, targetRows.length).sort((a, b) => a - b);
+        targetRows.forEach((r, idx) => {
+          grid[r][c] = chosenNums[idx];
+        });
+      }
+
+      return grid;
+    }
+
+    // Render 9x9 Ticket into 3 Blocks of 3x9
+    function renderTicket() {
+      const container = document.getElementById('ticketBlocksContainer');
+      container.innerHTML = '';
+
+      const drawnSet = new Set(drawnHistory);
+      const winningRows = getWinningRows();
+
+      for (let block = 0; block < 3; block++) {
+        const blockDiv = document.createElement('div');
+        blockDiv.className = 'rounded-2xl overflow-hidden border-2 border-red-900/55 bg-[#fffef9] shadow-[0_6px_16px_rgba(92,16,8,0.12)]';
+
+        for (let localR = 0; localR < 3; localR++) {
+          const r = block * 3 + localR;
+          const isRowWin = winningRows.includes(r);
+          const rowDiv = document.createElement('div');
+          rowDiv.className = `grid grid-cols-9 divide-x divide-red-900/25 ${localR < 2 ? 'border-b border-red-900/25' : ''} ${isRowWin ? 'row-win-highlight bg-amber-200/75' : ''}`;
+
+          for (let c = 0; c < 9; c++) {
+            const val = ticketMatrix[r][c];
+            const cell = document.createElement('button');
+            cell.type = 'button';
+
+            if (val === null) {
+              cell.disabled = true;
+              cell.className = 'h-10 sm:h-12 bg-gradient-to-br from-[#c9382b]/22 via-[#a8201a]/28 to-[#7a120d]/32 flex items-center justify-center';
+              cell.innerHTML = '<span class="text-red-900/25 text-xs">❀</span>';
+            } else {
+              const isStamped = stampedSet.has(val);
+              const isDrawn = drawnSet.has(val);
+              cell.className = `relative h-10 sm:h-12 flex items-center justify-center font-black text-sm sm:text-lg transition cursor-pointer ${
+                isStamped
+                  ? 'bg-amber-100/90 text-red-950'
+                  : isDrawn
+                  ? 'bg-amber-200/85 text-red-900 ring-2 ring-inset ring-amber-500'
+                  : 'hover:bg-amber-100/75 text-[#360b02]'
+              }`;
+
+              cell.innerHTML = `
+                <span class="relative z-10">${pad2(val)}</span>
+                ${
+                  isStamped
+                    ? `<span class="blossom-token absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span class="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-red-600/20 border-2 border-red-600 shadow-sm flex items-center justify-center text-base sm:text-lg">🌸</span>
+                       </span>`
+                    : ''
+                }
+              `;
+
+              cell.addEventListener('click', () => handleTicketCellClick(val));
+            }
+            rowDiv.appendChild(cell);
+          }
+          blockDiv.appendChild(rowDiv);
+        }
+        container.appendChild(blockDiv);
+      }
+
+      const kinhBtn = document.getElementById('kinhClaimBtn');
+      if (winningRows.length > 0 && !roundWon) {
+        kinhBtn.disabled = false;
+        kinhBtn.classList.add('animate-bounce');
+      } else {
+        kinhBtn.disabled = true;
+        kinhBtn.classList.remove('animate-bounce');
+      }
+    }
+
+    function handleTicketCellClick(num) {
+      const drawnSet = new Set(drawnHistory);
+      if (!drawnSet.has(num)) {
+        document.getElementById('statusLine').textContent = `Số ${pad2(num)} chưa được xổ ra khỏi lồng cầu!`;
+        playNote(210, 'sawtooth', 0.12, 0.08);
+        return;
+      }
+
+      if (stampedSet.has(num)) {
+        stampedSet.delete(num);
+      } else {
+        stampedSet.add(num);
+        sfxStamp();
+      }
+      renderTicket();
+    }
+
+    function getWinningRows() {
+      const wins = [];
+      for (let r = 0; r < 9; r++) {
+        let count = 0;
+        for (let c = 0; c < 9; c++) {
+          const val = ticketMatrix[r][c];
+          if (val !== null && stampedSet.has(val)) {
+            count++;
+          }
+        }
+        if (count === 5) wins.push(r);
+      }
+      return wins;
+    }
+
+    // --- Spin & Ball Draw Execution ---
+    function triggerSpin() {
+      if (isSpinning || remainingPool.length === 0) return;
+      ensureAudio();
+
+      isSpinning = true;
+      airTurbulence = 1.0;
+      sfxBallMix();
+
+      const spinBtn = document.getElementById('spinBtn');
+      const spinLabel = document.getElementById('spinBtnLabel');
+      spinBtn.disabled = true;
+      spinLabel.textContent = 'ĐANG XỔ...';
+      document.getElementById('statusLine').textContent = 'Đang đảo bóng trong lồng thủy tinh...';
+
+      const randIdx = Math.floor(Math.random() * remainingPool.length);
+      const chosenNum = remainingPool.splice(randIdx, 1)[0];
+      const targetSlot = drawnHistory.length % 5;
+
+      setTimeout(() => {
+        const simBall = simBalls.find(b => b.num === chosenNum);
+        if (simBall) simBall.active = false;
+
+        sfxTubeWhoosh();
+        document.getElementById('statusLine').textContent = `Bóng đang di chuyển vào ống ${pad2(targetSlot + 1)}...`;
+
+        activeTravelingBall = {
+          num: chosenNum,
+          targetSlot: targetSlot,
+          phase: 'pipe',
+          progress: 0
+        };
+      }, 650);
+    }
+
+    function finalizeDrawStep(num, slotIdx) {
+      drawnHistory.push(num);
+      isSpinning = false;
+
+      document.getElementById('latestLedNumber').textContent = pad2(num);
+      document.getElementById('rhymeCaption').textContent =
+        raoLoTo[num] || `Số ${pad2(num)} đã rơi gọn vào ống đựng ${pad2(slotIdx + 1)}!`;
+
+      document.getElementById('drawnCountText').textContent = drawnHistory.length;
+      const cyclePos = ((drawnHistory.length - 1) % 5) + 1;
+      document.getElementById('trayCycleText').textContent = `${cyclePos}/5`;
+      document.getElementById('statusLine').textContent =
+        `Đã xổ số ${pad2(num)} vào ống ${pad2(slotIdx + 1)} • Còn lại ${remainingPool.length} bóng`;
+
+      if (document.getElementById('autoMarkCheck').checked) {
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (ticketMatrix[r][c] === num) {
+              stampedSet.add(num);
+              sfxStamp();
+            }
+          }
+        }
+      }
+
+      renderRecentStrip();
+      renderMaster90Grid();
+      renderTicket();
+
+      const spinBtn = document.getElementById('spinBtn');
+      const spinLabel = document.getElementById('spinBtnLabel');
+      if (remainingPool.length > 0) {
+        spinBtn.disabled = false;
+        spinLabel.textContent = 'QUAY SỐ';
+      } else {
+        spinBtn.disabled = true;
+        spinLabel.textContent = 'HẾT 90 SỐ';
+        stopAutoSpin();
+      }
+    }
+
+    function renderRecentStrip() {
+      const strip = document.getElementById('recentStrip');
+      if (drawnHistory.length === 0) {
+        strip.innerHTML = '<span class="text-red-900/50 italic">Chưa có số nào</span>';
+        return;
+      }
+      const recent = drawnHistory.slice(-5).reverse();
+      strip.innerHTML = recent
+        .map((n, idx) => `
+          <span class="w-7 h-7 rounded-full flex items-center justify-center font-black text-xs shadow ${
+            idx === 0
+              ? 'bg-gradient-to-b from-red-600 to-red-800 text-amber-200 ring-2 ring-amber-400 scale-105'
+              : 'bg-gradient-to-b from-amber-200 to-amber-400 text-red-950 border border-red-900/30'
+          }">${pad2(n)}</span>
+        `)
+        .join('');
+    }
+
+    function renderMaster90Grid() {
+      const gridEl = document.getElementById('master90Grid');
+      const drawnSet = new Set(drawnHistory);
+      const latest = drawnHistory[drawnHistory.length - 1];
+      let html = '';
+
+      for (let i = 1; i <= TOTAL_NUMBERS; i++) {
+        const isDrawn = drawnSet.has(i);
+        const isLatest = i === latest;
+        html += `
+          <div class="aspect-square rounded-full flex items-center justify-center text-xs sm:text-sm font-black transition ${
+            isLatest
+              ? 'bg-gradient-to-b from-amber-200 to-amber-400 text-red-950 ring-2 ring-white scale-105 shadow-lg'
+              : isDrawn
+              ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-red-950 shadow'
+              : 'bg-red-950/65 text-amber-200/35 border border-amber-400/15'
+          }">
+            ${pad2(i)}
+          </div>
+        `;
+      }
+      gridEl.innerHTML = html;
+    }
+
+    // --- Auto-Spin Control ---
+    function toggleAutoSpin() {
+      if (autoSpinInterval) {
+        stopAutoSpin();
+      } else {
+        if (remainingPool.length === 0) return;
+        document.getElementById('autoSpinIcon').textContent = '⏸️';
+        document.getElementById('autoSpinLabel').textContent = 'Dừng tự động';
+        document.getElementById('autoSpinBtn').classList.add('bg-amber-600', 'text-red-950');
+        triggerSpin();
+        autoSpinInterval = setInterval(() => {
+          if (!isSpinning && !roundWon && remainingPool.length > 0) {
+            triggerSpin();
+          } else if (remainingPool.length === 0 || roundWon) {
+            stopAutoSpin();
+          }
+        }, 3900);
+      }
+    }
+
+    function stopAutoSpin() {
+      if (autoSpinInterval) {
+        clearInterval(autoSpinInterval);
+        autoSpinInterval = null;
+      }
+      document.getElementById('autoSpinIcon').textContent = '⏱️';
+      document.getElementById('autoSpinLabel').textContent = 'Tự động quay';
+      document.getElementById('autoSpinBtn').classList.remove('bg-amber-600', 'text-red-950');
+    }
+
+    // --- Confetti Celebration ---
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const cCtx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+
+    function launchConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+      confettiParticles = [];
+      const colors = ['#ffd452', '#ff3b30', '#ff9500', '#fff7c2', '#34c759'];
+
+      for (let i = 0; i < 150; i++) {
+        confettiParticles.push({
+          x: Math.random() * confettiCanvas.width,
+          y: -20 - Math.random() * confettiCanvas.height * 0.4,
+          w: 7 + Math.random() * 8,
+          h: 5 + Math.random() * 6,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 2.5 + Math.random() * 4.5,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.18,
+          color: colors[i % colors.length]
+        });
+      }
+      requestAnimationFrame(stepConfetti);
+    }
+
+    function stepConfetti() {
+      if (confettiParticles.length === 0) return;
+      cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      confettiParticles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        cCtx.save();
+        cCtx.translate(p.x, p.y);
+        cCtx.rotate(p.rot);
+        cCtx.fillStyle = p.color;
+        cCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        cCtx.restore();
+      });
+      confettiParticles = confettiParticles.filter(p => p.y < confettiCanvas.height + 30);
+      if (confettiParticles.length > 0) {
+        requestAnimationFrame(stepConfetti);
+      } else {
+        cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      }
+    }
+
+    // --- Round Reset & Ticket Change ---
+    function startNewRound(keepTicket = false) {
+      stopAutoSpin();
+      remainingPool = Array.from({ length: TOTAL_NUMBERS }, (_, i) => i + 1);
+      drawnHistory = [];
+      slotStacks = [[], [], [], [], []];
+      gateOpenAmount = [0, 0, 0, 0, 0];
+      activeTravelingBall = null;
+      isSpinning = false;
+      roundWon = false;
+      stampedSet.clear();
+
+      initSimBalls();
+
+      if (!keepTicket || ticketMatrix.length === 0) {
+        ticketMatrix = generateVietnameseTicket();
+        const serial = Math.floor(1000 + Math.random() * 9000);
+        document.getElementById('ticketCode').textContent = `Mã vé: #XUÂN-${serial}`;
+      }
+
+      document.getElementById('latestLedNumber').textContent = '--';
+      document.getElementById('rhymeCaption').textContent = 'Nhấn QUAY SỐ để bắt đầu!';
+      document.getElementById('drawnCountText').textContent = '0';
+      document.getElementById('trayCycleText').textContent = '0/5';
+      document.getElementById('statusLine').textContent = 'Sẵn sàng - Chờ lượt xổ đầu tiên';
+
+      const spinBtn = document.getElementById('spinBtn');
+      spinBtn.disabled = false;
+      document.getElementById('spinBtnLabel').textContent = 'QUAY SỐ';
+
+      renderRecentStrip();
+      renderMaster90Grid();
+      renderTicket();
+    }
+
+    // --- Event Listeners ---
+    document.getElementById('spinBtn').addEventListener('click', triggerSpin);
+    document.getElementById('autoSpinBtn').addEventListener('click', toggleAutoSpin);
+
+    document.getElementById('soundToggleBtn').addEventListener('click', () => {
+      soundOn = !soundOn;
+      document.getElementById('soundIcon').textContent = soundOn ? '🔊' : '🔇';
+    });
+
+    document.getElementById('openBoardBtn').addEventListener('click', () => {
+      document.getElementById('masterBoardModal').classList.remove('hidden');
+    });
+    document.getElementById('closeMasterBoardBtn').addEventListener('click', () => {
+      document.getElementById('masterBoardModal').classList.add('hidden');
+    });
+    document.getElementById('closeMasterBoardBtn2').addEventListener('click', () => {
+      document.getElementById('masterBoardModal').classList.add('hidden');
+    });
+
+    document.querySelectorAll('.bet-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        betAmount = Number(btn.dataset.bet);
+        document.getElementById('betDisplayValue').textContent = `${formatVND(betAmount)}/vé`;
+        document.getElementById('prizeDisplay').textContent = formatVND(betAmount * 10);
+
+        document.querySelectorAll('.bet-chip').forEach(c => {
+          c.className = 'bet-chip px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold bg-amber-950/90 text-amber-200 border border-amber-400/40 hover:bg-amber-800 transition cursor-pointer';
+        });
+        btn.className = 'bet-chip px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-black bg-amber-400 text-red-950 shadow transition cursor-pointer';
+      });
+    });
+
+    document.getElementById('changeTicketBtn').addEventListener('click', () => {
+      ticketMatrix = generateVietnameseTicket();
+      stampedSet.clear();
+      const drawnSet = new Set(drawnHistory);
+      if (document.getElementById('autoMarkCheck').checked) {
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            const val = ticketMatrix[r][c];
+            if (val !== null && drawnSet.has(val)) stampedSet.add(val);
+          }
+        }
+      }
+      const serial = Math.floor(1000 + Math.random() * 9000);
+      document.getElementById('ticketCode').textContent = `Mã vé: #XUÂN-${serial}`;
+      renderTicket();
+    });
+
+    document.getElementById('resetRoundBtn').addEventListener('click', () => startNewRound(true));
+
+    document.getElementById('kinhClaimBtn').addEventListener('click', () => {
+      const wins = getWinningRows();
+      if (wins.length === 0) return;
+      roundWon = true;
+      stopAutoSpin();
+      sfxKinhWin();
+      launchConfetti();
+
+      const winRowsHuman = wins.map(r => `Hàng ${r + 1}`).join(', ');
+      document.getElementById('celMessage').innerHTML =
+        `Chúc mừng bạn đã đủ 5 số tại <strong>${winRowsHuman}</strong>!<br/>Lộc xuân đầu năm trị giá <strong class="text-amber-300 text-lg">${formatVND(betAmount * 10)}</strong> đã thuộc về bạn!`;
+      document.getElementById('celebrationModal').classList.remove('hidden');
+      renderTicket();
+    });
+
+    document.getElementById('celNewGameBtn').addEventListener('click', () => {
+      document.getElementById('celebrationModal').classList.add('hidden');
+      startNewRound(false);
+    });
+
+    document.getElementById('celKeepWatchingBtn').addEventListener('click', () => {
+      document.getElementById('celebrationModal').classList.add('hidden');
+    });
+
+    window.addEventListener('resize', resizeMachineCanvas);
+
+    // Boot Application on Window Load
+    window.onload = function () {
+      resizeMachineCanvas();
+      startNewRound(false);
+      requestAnimationFrame(animationLoop);
+    };
+  </script>
+</body>
+</html>

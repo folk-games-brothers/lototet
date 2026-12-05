@@ -251,16 +251,20 @@ function escapeHtml(s) {
 }
 
 /* ---------------- Bot đọc số ---------------- */
-function speakText(text, { rate = 0.95, pitch = 1.05 } = {}) {
+function speakText(text) {
   if (!botEnabled) return;
-  if (!('speechSynthesis' in window)) return;
-  try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'vi-VN';
-    u.rate = rate;
-    u.pitch = pitch;
-    window.speechSynthesis.speak(u);
-  } catch (e) {}
+  fetch('/api/tts?text=' + encodeURIComponent(text))
+    .then((response) => {
+      if (!response.ok) throw new Error('VieNeu HTTP ' + response.status);
+      return response.blob();
+    })
+    .then((blob) => {
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = () => URL.revokeObjectURL(audio.src);
+      audio.onerror = () => URL.revokeObjectURL(audio.src);
+      return audio.play();
+    })
+    .catch((error) => console.error('[VieNeu] Không phát được giọng đã cấu hình:', error));
 }
 function setBot(enabled) {
   botEnabled = !!enabled;
