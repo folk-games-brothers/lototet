@@ -1,0 +1,27 @@
+name: CI - Unit - Ticketing
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ticketing-unit:
+    uses: ./.github/workflows/_unit-business.yml
+    with:
+      business: Ticketing
+      npm_script: test:unit:ticketing
+      report: ticketing-unit.xml
+      path_filters: |
+        backend/src/domain/ticketing/**
+        backend/src/game-engine.js
+        backend/src/server.js
+        backend/test/unit/ticketing/**
+        backend/test/run-node-tests.js
+        package.json
+        backend/package.json
+        backend/package-lock.json

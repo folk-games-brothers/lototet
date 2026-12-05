@@ -25,9 +25,13 @@ const C = {
 
 const DESCRIPTIONS = {
   'server.test.js': 'Nghiệp vụ máy chủ (đăng nhập, xổ số, ví, lịch sử)',
-  'frontend.test.js': 'Giao diện TV / Admin / Player (kiểm tra tĩnh)',
-  'audio.test.js': 'Âm thanh lồng cầu (Web Audio API)',
+  'frontend-contract-regression.test.js': 'Giao diện TV / Admin / Player (kiểm tra tĩnh)',
   'concurrency.test.js': 'Chống trùng vé & race condition',
+  'unit/ticketing/ticket-grid.test.js': 'Unit · phát hành và cấu trúc vé',
+  'unit/game-draw/draw-timing.test.js': 'Unit · thời gian lồng cầu',
+  'unit/wallet-prize/prize-rules.test.js': 'Unit · tính giải và ví tiền',
+  'unit/admin-auth/password-verifier.test.js': 'Unit · xác thực admin',
+  'unit/tv-audio/audio-engine.test.js': 'Unit · Web Audio engine',
 };
 
 function clearScreen() { process.stdout.write('\x1b[2J\x1b[H'); }
@@ -35,14 +39,23 @@ function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 function pad(text, length) { return String(text) + ' '.repeat(Math.max(0, length - String(text).length)); }
 
 function findTestFiles() {
-  return fs.readdirSync(TEST_DIR)
-    .filter((file) => file.endsWith('.test.js'))
-    .sort();
+  const files = [];
+  function visit(directory) {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) visit(absolute);
+      else if (entry.isFile() && entry.name.endsWith('.test.js')) {
+        files.push(path.relative(TEST_DIR, absolute));
+      }
+    }
+  }
+  visit(TEST_DIR);
+  return files.sort();
 }
 
 function buildItems() {
   const items = [{
-    label: 'Chạy TOÀN BỘ test tự động (node --test backend/test/*.test.js)',
+    label: 'Chạy TOÀN BỘ test tự động (node --test)',
     kind: 'all',
   }];
   for (const file of findTestFiles()) {

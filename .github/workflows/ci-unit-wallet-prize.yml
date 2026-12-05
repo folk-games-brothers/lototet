@@ -1,0 +1,27 @@
+name: CI - Unit - Wallet and Prize
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wallet-prize-unit:
+    uses: ./.github/workflows/_unit-business.yml
+    with:
+      business: Wallet and Prize
+      npm_script: test:unit:wallet-prize
+      report: wallet-prize-unit.xml
+      path_filters: |
+        backend/src/domain/wallet-prize/**
+        backend/src/game-engine.js
+        backend/src/server.js
+        backend/test/unit/wallet-prize/**
+        backend/test/run-node-tests.js
+        package.json
+        backend/package.json
+        backend/package-lock.json

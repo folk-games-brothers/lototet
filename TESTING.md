@@ -1,43 +1,55 @@
 # Test Strategy and Local Test Commands
 
-## Automated test suites
+## Automated suites
 
-| Test type | GitHub Actions check | Local command | Scope |
+| Classification | GitHub Actions check | Local command | Scope |
 |---|---|---|---|
-| Unit | `Unit - Audio Engine` | `npm run test:unit:audio` | Audio engine behavior |
-| Static frontend regression | `Static Frontend Regression - Contracts` | `npm run test:unit:frontend-regression` | Markup/script contracts and static regression assertions; no browser rendering |
-| Server integration | `Integration - Socket.IO Server` | `npm run test:integration` | HTTP, Socket.IO authentication, game flow and persistence behavior |
-| Concurrency | `Concurrency - Ticketing and Game State` | `npm run test:concurrency` | Concurrent ticket claims, locks, payouts and state consistency |
-| Browser E2E | `E2E - Player to Admin to TV` | `npm run test:e2e` | Chromium flow with an isolated local server and temporary data |
+| Unit | `Unit - Ticketing` | `npm run test:unit:ticketing` | Ticket grid and ticketing rules |
+| Unit | `Unit - Game Draw` | `npm run test:unit:game-draw` | Draw timing rules |
+| Unit | `Unit - Wallet and Prize` | `npm run test:unit:wallet-prize` | Prize pool, payout, and debt offsets |
+| Unit | `Unit - Admin Authentication` | `npm run test:unit:admin-auth` | Password verification |
+| Unit | `Unit - TV Audio` | `npm run test:unit:tv-audio` | Audio engine behavior |
+| Integration | `Integration - Socket.IO Server` | `npm run test:integration` | HTTP, Socket.IO authentication, game flow, and persistence |
+| Concurrency | `Concurrency - Ticketing and Game State` | `npm run test:concurrency` | Concurrent ticket claims, locks, payouts, and state consistency |
+| Regression | `Regression - Frontend Contracts` | `npm run test:unit:frontend-regression` | Static frontend contracts and cross-business compatibility |
+| Browser E2E | `E2E - Admin Player TV Happy Path` | `npm run test:e2e` | Admin, player, TV, ticket locking, KINH, and reward payout |
+| Load smoke | `Load Smoke - Maximum 50 Clients` | `node backend/test/run-load-smoke.js 50` | Isolated virtual-player flow; hard capped at 50 clients |
 
-`npm test` remains the local aggregate for the Node.js test files. GitHub Actions runs the test types as separate checks and publishes JUnit XML reports as 14-day artifacts; each job adds its counts, duration, Node.js version and commit SHA to the Actions summary.
+`npm test` runs the Node.js test files locally. CI keeps these classifications separate and emits JUnit reports and workflow summaries. All checks use GitHub-hosted Ubuntu runners, Node.js 22, read-only repository permissions, and no repository secrets.
 
-## GitHub Actions behavior
+## Pull request scope and manual runs
 
-- Unit and static regression tests run on pull requests targeting `master`.
-- The unit workflow also supports `workflow_dispatch` with `all`, `audio-unit`, or `frontend-static-regression` selection.
-- Server integration, concurrency, and browser E2E run as separate PR checks targeting `master`.
-- Workflows use Node.js 22, read-only repository permissions, and do not require secrets.
-- Load tests are intentionally excluded from GitHub Actions.
+- PR workflows target `master`; none run automatically after merge.
+- Business unit suites are independently checked and run only when their business source, tests, shared dependencies, or test scripts change.
+- Integration, concurrency, regression, browser E2E, and load smoke are separate checks and use path-scoped PR execution.
+- `workflow_dispatch` runs each selected workflow independently. Unit and non-load suites run the complete selected suite when manually dispatched.
+- The manual load-smoke input is bounded to 1–50 clients. The launcher runs a temporary isolated backend with temporary data; it never targets a shared or production server.
+- Hosted-runner load latency is diagnostic, not a performance gate until a baseline and SLO are defined.
+- The E2E uses a deterministic test fixture through the test-only server launcher, not a production test-control endpoint.
 
 ## Local load testing
 
-Start the dashboard with `npm run test:ui`. It exposes only **Local Load Test**, caps the selectable load at 200 players, and creates a temporary local server with temporary data. It does not attach to an already-running game server.
+`npm run test:ui` exposes the local load-test dashboard, which may allow up to 2,000 simulated players. This is a local-only tool; run it only against its isolated temporary server. The separate CI launcher enforces its own 50-client limit.
 
-The standalone `npm run load-test` command accepts `--players` and `--url`. Use it only against an isolated local test server; never target production or a shared environment. There are no agreed performance SLO thresholds yet, so load-test results are diagnostic rather than a merge gate.
+The standalone `npm run load-test` command accepts `--players` and `--url`. Use it only against an isolated local test server; never point it at production or a shared environment.
 
-## Repository settings still required
+## Branch protection rollout
 
-After the workflows have run at least once on GitHub, configure `master` branch protection/ruleset to require these checks:
+The CI workflow changes do not update repository branch protection. After the renamed checks have reported on PR #14, update `master` required checks to:
 
-- `Unit - Audio Engine`
-- `Static Frontend Regression - Contracts`
+- `Unit - Ticketing`
+- `Unit - Game Draw`
+- `Unit - Wallet and Prize`
+- `Unit - Admin Authentication`
+- `Unit - TV Audio`
 - `Integration - Socket.IO Server`
 - `Concurrency - Ticketing and Game State`
-- `E2E - Player to Admin to TV`
+- `Regression - Frontend Contracts`
+- `E2E - Admin Player TV Happy Path`
+- `Load Smoke - Maximum 50 Clients`
 
-Require pull requests and disallow direct pushes to `master`. These settings are repository-side and are not changed by committing workflow files.
+Preserve the existing required repository checks, require PRs, and continue disallowing direct pushes to `master`. Coordinate the replacement before removing old check names to avoid a temporarily unmergeable PR.
 
 ## Coverage limitations
 
-Passing these suites is evidence for the listed behaviors, not a numeric reliability guarantee or proof of complete application coverage. The current browser E2E suite covers a core player-to-admin-to-TV join flow; expand it with draw, ticket locking, payout, new-round, reconnect, and error-state scenarios before treating the app as broadly covered. Audio output/autoplay also needs manual checks on target devices.
+Passing these suites demonstrates only the listed behaviors, not complete application coverage or a numeric reliability guarantee. Audio output/autoplay still requires checks on target devices.

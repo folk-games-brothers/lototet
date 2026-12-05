@@ -29,12 +29,15 @@ if (fs.existsSync(reportPath)) {
 }
 
 const passed = Math.max(0, tests - failures - skipped);
+const resultStatus = process.env.SUITE_SKIPPED === 'true'
+  ? 'skipped (no matching changes)'
+  : process.env.JOB_STATUS || 'unknown';
 const lines = [
   `## ${title}`,
   '',
   '| Result | Tests | Passed | Failed | Skipped | Duration |',
   '|---|---:|---:|---:|---:|---:|',
-  `| ${process.env.JOB_STATUS || 'unknown'} | ${tests} | ${passed} | ${failures} | ${skipped} | ${durationSeconds.toFixed(2)}s |`,
+  `| ${resultStatus} | ${tests} | ${passed} | ${failures} | ${skipped} | ${durationSeconds.toFixed(2)}s |`,
   '',
   `- Node.js: \`${process.version}\``,
   `- Commit: \`${process.env.GITHUB_SHA || 'local'}\``,

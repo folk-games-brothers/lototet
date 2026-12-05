@@ -44,7 +44,7 @@ class FakeAudioContext {
 }
 
 global.AudioContext = FakeAudioContext;
-const LotteryAudioEngine = require('../../frontend/js/audio.js');
+const LotteryAudioEngine = require('../../../../frontend/js/audio.js');
 
 function fresh() {
   const engine = new LotteryAudioEngine();

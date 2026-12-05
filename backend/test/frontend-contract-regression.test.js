@@ -331,9 +331,10 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
 test('business audit: rounded prize, locked settings bypass, locked-only Kinh and simultaneous over-limit', () => {
   const server = fs.readFileSync(path.join(frontend, '../backend/src/server.js'), 'utf8');
   const gameEngine = fs.readFileSync(path.join(frontend, '../backend/src/game-engine.js'), 'utf8');
+  const prizeRules = fs.readFileSync(path.join(frontend, '../backend/src/domain/wallet-prize/prize-rules.js'), 'utf8');
 
   // Prize per winner is a clean multiple of 1.000đ.
-  assert.match(gameEngine, /Math\.floor\(pool \/ g\.winners\.length \/ 1000\) \* 1000/);
+  assert.match(prizeRules, /Math\.floor\(pool \/ winnerCount \/ 1000\) \* 1000/);
 
   // Admin cannot bypass hard locks through config:update (works after F5 too).
   assert.match(server, /socket\.on\('config:update', \(cfg\) => \{[\s\S]{0,400}gameEngine\.lockedSettingFields\(\)/);
@@ -354,9 +355,9 @@ test('business audit: rounded prize, locked settings bypass, locked-only Kinh an
   assert.doesNotMatch(payReward, /account\.totalWon/);
   assert.match(offsetDebt, /gameEngine\.offsetDebtWithReward\(account\)/);
   assert.doesNotMatch(offsetDebt, /account\.totalWon/);
-  // Mutations now live in game-engine, still only touch winnings.
-  assert.match(gameEngine, /account\.winnings = 0;/);
-  assert.match(gameEngine, /account\.winnings -= used;/);
+  // Pure wallet mutations stay in the wallet/prize business module.
+  assert.match(prizeRules, /account\.winnings = 0;/);
+  assert.match(prizeRules, /account\.winnings -= used;/);
 
   // Chốt vé: chống chốt đúp và chặn chốt muộn khi ván đã quay.
   assert.match(server, /if \(owned\.every\(\(t\) => t\.locked\)\)/);
@@ -683,6 +684,7 @@ test('winnings reward is separate from totalWon; leaderboard filters by totalWon
   const html = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8');
 
   const gameEngine = fs.readFileSync(path.join(frontend, '../backend/src/game-engine.js'), 'utf8');
+  const prizeRules = fs.readFileSync(path.join(frontend, '../backend/src/domain/wallet-prize/prize-rules.js'), 'utf8');
 
   // totalWon default 0, added alongside reward (winnings) on a win.
   assert.match(gameEngine, /totalWon: 0/);
@@ -690,10 +692,10 @@ test('winnings reward is separate from totalWon; leaderboard filters by totalWon
   assert.match(gameEngine, /account\.totalWon \+= amount;/);
   // Paying reward / offsetting debt only touches winnings, never totalWon.
   assert.match(server, /socket\.on\('admin:pay-reward'/);
-  assert.match(gameEngine, /account\.winnings = 0;/);
+  assert.match(prizeRules, /account\.winnings = 0;/);
   assert.match(server, /socket\.on\('admin:offset-debt'/);
-  assert.match(gameEngine, /account\.winnings -= used;/);
-  assert.match(gameEngine, /account\.debt -= used;/);
+  assert.match(prizeRules, /account\.winnings -= used;/);
+  assert.match(prizeRules, /account\.debt -= used;/);
 
   // Leaderboard filters totalWon > 0 and sorts by totalWon.
   assert.match(gameEngine, /function leaderboard\(/);

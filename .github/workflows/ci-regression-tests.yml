@@ -1,0 +1,55 @@
+name: CI - Regression Tests
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-contract-regression:
+    name: Regression - Frontend Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Check regression path scope
+        id: scope
+        env:
+          TEST_PATH_FILTERS: |
+            frontend/**
+            backend/src/**
+            backend/test/frontend-contract-regression.test.js
+            backend/test/run-node-tests.js
+        run: node backend/test/ci/should-run-suite.js
+      - name: Set up Node.js 22
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Run frontend contract regression tests
+        if: steps.scope.outputs.run == 'true'
+        run: npm run test:unit:frontend-regression
+      - name: Publish test summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SUITE_SKIPPED: ${{ steps.scope.outputs.run == 'false' }}
+        run: node backend/test/publish-test-summary.js "Regression - Frontend Contracts" test-results/frontend-static-regression.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: frontend-regression-junit-report
+          path: test-results/frontend-static-regression.xml
+          if-no-files-found: ignore
+          retention-days: 14

@@ -14,10 +14,11 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
-const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Server } = require('socket.io');
 const stateMod = require('./state');
+const { drawDuration } = require('./domain/game-draw/draw-timing');
+const { verifyAdminPassword } = require('./domain/admin-auth/password-verifier');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
@@ -73,13 +74,6 @@ function getLocalIP() {
 function makeId() {
   return Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 }
-function validAdminPassword(password) {
-  // Use scrypt to avoid storing or comparing plaintext passwords.
-  const derived = crypto.scryptSync(String(password || ''), ADMIN_PASSWORD_SALT, 32);
-  const expected = Buffer.from(ADMIN_PASSWORD_HASH, 'hex');
-  return expected.length === derived.length && crypto.timingSafeEqual(derived, expected);
-}
-
 /* ---------------- Tạo lưới vé 9x9 ----------------
  * - Mỗi HÀNG có 9 ô: ĐỤC 4 ô (trống) -> còn ĐÚNG 5 ô có số.
  * - Mỗi CỘT là một chục: cột 1 = 1..9, cột 2 = 10..19, ... cột 9 = 80..90.
@@ -753,9 +747,11 @@ function doDraw(manualNumber, onDone, durationOverride) {
   }
 
   // Explicit-number/manual draws stay short; normal cage draws run for at least 10s.
-  const duration = manual
-    ? Math.max(1000, Math.min(20000, Number(durationOverride) || 1000))
-    : Math.max(10000, Math.min(20000, (Number(cfg.rollSeconds) || 10) * 1000));
+  const duration = drawDuration({
+    manual,
+    durationOverride,
+    rollSeconds: cfg.rollSeconds,
+  });
   const snapshot = game;              // nếu đổi ván trong lúc quay thì bỏ kết quả cũ
   rolling = true;
   io.emit('draw:rolling', {
@@ -1067,7 +1063,7 @@ io.on('connection', (socket) => {
       socket.emit('admin:login-failed', { message: 'Quá nhiều lần thử. Vui lòng chờ một phút.' });
       return;
     }
-    if (!validAdminPassword(password)) {
+    if (!verifyAdminPassword(password, ADMIN_PASSWORD_SALT, ADMIN_PASSWORD_HASH)) {
       attempts.count++;
       if (attempts.count >= 5) {
         attempts.count = 0;

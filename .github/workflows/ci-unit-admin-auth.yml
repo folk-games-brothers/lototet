@@ -1,0 +1,26 @@
+name: CI - Unit - Admin Authentication
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  admin-auth-unit:
+    uses: ./.github/workflows/_unit-business.yml
+    with:
+      business: Admin Authentication
+      npm_script: test:unit:admin-auth
+      report: admin-auth-unit.xml
+      path_filters: |
+        backend/src/domain/admin-auth/**
+        backend/src/server.js
+        backend/test/unit/admin-auth/**
+        backend/test/run-node-tests.js
+        package.json
+        backend/package.json
+        backend/package-lock.json

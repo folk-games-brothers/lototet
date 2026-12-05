@@ -28,6 +28,7 @@ module.exports = defineConfig({
       DATA_DIR: dataDir,
       ADMIN_PASSWORD_SALT: salt,
       ADMIN_PASSWORD_HASH: crypto.scryptSync(password, salt, 32).toString('hex'),
+      LOTO_TEST_SEED: 'pr-14-e2e-v1',
     },
   },
 });

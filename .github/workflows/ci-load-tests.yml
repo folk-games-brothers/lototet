@@ -1,0 +1,73 @@
+name: CI - Bounded Load Smoke
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: Isolated simulated players (hard maximum 50)
+        required: true
+        default: 50
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-load-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bounded-load-smoke:
+    name: Load Smoke - Maximum 50 Clients
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Check load-sensitive path scope
+        id: scope
+        env:
+          TEST_PATH_FILTERS: |
+            backend/src/**
+            backend/test/load-test.js
+            backend/test/run-load-smoke.js
+            backend/package.json
+            backend/package-lock.json
+        run: node backend/test/ci/should-run-suite.js
+      - name: Set up Node.js 22
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: npm ci --prefix backend
+      - name: Run isolated load smoke (50-client maximum)
+        if: steps.scope.outputs.run == 'true'
+        env:
+          CLIENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.clients || 50 }}
+        run: node backend/test/run-load-smoke.js "$CLIENTS"
+      - name: Publish load smoke summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SUITE_SKIPPED: ${{ steps.scope.outputs.run == 'false' }}
+          CLIENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.clients || 50 }}
+        run: |
+          if [[ "$SUITE_SKIPPED" == "true" ]]; then
+            RESULT="skipped (no matching changes)"
+          else
+            RESULT="$JOB_STATUS"
+          fi
+          {
+            echo "## Load Smoke - Maximum 50 Clients"
+            echo ""
+            echo "- Result: **${RESULT}**"
+            echo "- Simulated players: ${CLIENTS:-50}"
+            echo "- Workload is bounded and isolated; latency is informational, not a merge threshold."
+            echo "- Commit: \`${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
