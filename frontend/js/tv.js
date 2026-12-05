@@ -25,9 +25,9 @@ const Physics = (() => {
   const canvas = $('tvPhysics');
   const ctx = canvas ? canvas.getContext('2d') : null;
 
-  const WORLD_W = 1000;
+  const WORLD_W = 1100;
   const WORLD_H = 560;
-  const BALL_R = 10;
+  const BALL_R = 14;
 
   // Sprite đệm: tạo 1 lần rỗi mỗi lần vẽ gradient cho 90 bóng.
   const SPRITE_SCALE = 2;
@@ -68,10 +68,15 @@ const Physics = (() => {
     if (!sprite) return null;
     const c = SPRITE_SIZE / 2;
     sprite.ctx.fillStyle = '#8a1518';
-    sprite.ctx.font = '800 10px "Baloo 2", sans-serif';
+    sprite.ctx.font = `800 ${Math.round(BALL_R * 1.05)}px "Baloo 2", sans-serif`;
     sprite.ctx.textAlign = 'center';
     sprite.ctx.textBaseline = 'middle';
     sprite.ctx.fillText(pad(Number(number)), c, c + 0.5);
+    // Dấu chấm dưới số: mốc phân biệt chiều đọc khi bóng nằm nghiêng/ngược
+    // (06 vs 90, 09 vs 60...).
+    sprite.ctx.beginPath();
+    sprite.ctx.arc(c, c + BALL_R * 0.62, 1.8, 0, Math.PI * 2);
+    sprite.ctx.fill();
     ballNumberSprites.set(number, sprite.canvas);
     return sprite.canvas;
   }
@@ -79,29 +84,71 @@ const Physics = (() => {
   // Bệ đỡ dùng chung: mặt trên của bệ là đường nền cho cả lồng lẫn 5 cột.
   const BASE_TOP = 470;
   const BASE_BOTTOM = 540;
-  const CAGE = { x: 190, y: BASE_TOP - 150, r: 150 };   // đáy cầu = BASE_TOP
-  const CAGE_GAP = BALL_R * 2.2;                        // khe đỉnh lồng
-  const TUBE_GAP = BALL_R * 2.6;                        // lòng ống = 1.3 * đường kính bi (26px)
+  const CAGE = { x: 205, y: BASE_TOP - 195 - 14, r: 195 };   // nhấc cầu lên 14px để ngồi trên đế cong
+  const CAGE_GAP = BALL_R * 2.6;                        // khe đỉnh lồng = lòng ống (nối liền)
+  const TUBE_GAP = BALL_R * 2.6;                        // lòng ống = 1.3 * đường kính bi (28px)
   const WALL_T = 9;
   const GATE_CLOSED = { x: CAGE.x, y: CAGE.y - CAGE.r + 1 };
   const GATE_OPEN = { x: CAGE.x, y: -200 };
   const SENSOR_AT = { x: CAGE.x, y: CAGE.y - CAGE.r - 12 };
-
-  // ỐNG LÊN ĐỈNH + ĐƯỜNG RAY NGANG: ray chạy qua tâm từng cột, có cửa thả.
-  const TUBE = [
-    [190, 168], [196, 140], [214, 120], [240, 112], [270, 116],
-    [300, 132], [330, 154], [360, 180], [388, 198], [408, 210],
-    [420, 210], // đầu ray = mép trái cột 01, ống nối mượt vào đây
-  ];
-  const CHUTE_END = { x: TUBE[TUBE.length - 1][0], y: TUBE[TUBE.length - 1][1] };
-  const RAIL_Y = 210;
-  const RAIL_HALF = TUBE_GAP / 2 + WALL_T / 2;
+  // Đỉnh lồng (cổ ống) vẫn dừng trong khung vẽ: dù offset thành ống ~18px cũng không bị cụt.
+  const TUBE_TOP = 36;
 
   // 5 cột kết quả (mặc định), mỗi cột 9 bi; tự mở thêm tới 10.
-  const SLOTS = { minCount: 5, maxCount: 10, perSlot: 9, x: 410, y: BASE_TOP - 220 - 27, w: 52, cell: 22, gap: 6 };
+  const SLOTS = { minCount: 5, maxCount: 10, perSlot: 12, x: 430, y: 58, w: 52, cell: 29, gap: 6 };
   // Ray khớp KHÍT: trái = mép trái cột 01, phải = mép phải cột cuối.
+  const RAIL_Y = 28;  // ray ngang trên cao kiểu v2 (cho bóng rơi từ từ xuống khay)
+  const RAIL_HALF = TUBE_GAP / 2 + WALL_T / 2;
   const RAIL_LEFT = SLOTS.x;
   const RAIL_RIGHT = (count) => SLOTS.x + count * (SLOTS.w + SLOTS.gap) - SLOTS.gap;
+
+  // ỐNG LÊN ĐỈNH + ĐƯỜNG RAY NGANG: ray chạy qua tâm từng cột, có cửa thả.
+  // Điểm đầu = đúng miệng khe trên đỉnh lồng; đoạn cuối nằm ngang để nối liền ray.
+  // Đường cong mượt, đều bước -> không bị overshoot/gãy khúc (Catmull-Rom có chìa).
+  function smoothTube(control) {
+    const at = (i) => control[Math.max(0, Math.min(control.length - 1, i))];
+    const out = [];
+    for (let i = 0; i < control.length - 1; i++) {
+      const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+      const m1 = [(p2[0] - p0[0]) / 2, (p2[1] - p0[1]) / 2];
+      const m2 = [(p3[0] - p1[0]) / 2, (p3[1] - p1[1]) / 2];
+      // Giới hạn độ dài tiếp tuyến theo đoạn kề: tránh overshoot làm ống tự cắt nhau ở cổ.
+      const seg = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      for (const m of [m1, m2]) {
+        const len = Math.hypot(m[0], m[1]);
+        const cap = seg * 1.2;
+        if (len > cap) { m[0] *= cap / len; m[1] *= cap / len; }
+      }
+      for (let k = 0; k < 8; k++) {
+        const t = k / 8, t2 = t * t, t3 = t2 * t;
+        const h00 = 2*t3 - 3*t2 + 1, h10 = t3 - 2*t2 + t;
+        const h01 = -2*t3 + 3*t2, h11 = t3 - t2;
+        out.push([
+          h00*p1[0] + h10*m1[0] + h01*p2[0] + h11*m2[0],
+          h00*p1[1] + h10*m1[1] + h01*p2[1] + h11*m2[1],
+        ]);
+      }
+    }
+    out.push(control[control.length - 1]);
+    return out;
+  }
+  // Ống kiểu v2: đứng lên từ cổ cầu -> bo cong 90° bán kính lớn -> ngang trên cao -> ray.
+  const BEND_R = 38;
+  const BEND_CX = CAGE.x + BEND_R;
+  const BEND_CY = RAIL_Y + BEND_R; // = 66, khớp đỉnh cầu
+  const NECK = [];
+  for (let deg = 180; deg <= 270; deg += 6) {
+    const a = deg * Math.PI / 180;
+    NECK.push([BEND_CX + BEND_R * Math.cos(a), BEND_CY + BEND_R * Math.sin(a)]);
+  }
+  const TUBE = smoothTube([
+    [CAGE.x, CAGE.y - CAGE.r + 10], // miệng lồng (khớp khe), nối liền cổ cầu
+    [CAGE.x, BEND_CY],              // đi thẳng lên từ cổ cầu
+    ...NECK,                        // bo cong 90° mượt (bán kính lớn)
+    [BEND_CX + 40, RAIL_Y],         // bắt đầu chạy ngang trên cao
+    [RAIL_LEFT, RAIL_Y],            // nối liền ray ngang
+  ]);
+  const CHUTE_END = { x: TUBE[TUBE.length - 1][0], y: TUBE[TUBE.length - 1][1] };
   const SLOT_BODY_TOP = SLOTS.y + 27;
   const SLOT_BODY_H = SLOTS.perSlot * SLOTS.cell + 22;   // 220 -> đáy = BASE_TOP
 
@@ -137,16 +184,43 @@ const Physics = (() => {
   let currentGameId = '';
   let dpr = 1, scale = 1, offX = 0, offY = 0;
 
+  function positionBet() {
+    const bet = document.getElementById('tvBet');
+    const box = bet ? (bet.closest('.tv-bet') || bet) : null;
+    if (!box || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const leftBase = CAGE.x - CAGE.r - 16;
+    const rightBase = SLOTS.x + slotCount * (SLOTS.w + SLOTS.gap) + 14;
+    const total = rightBase - leftBase;
+    const insetX = leftBase + total * 0.52;
+    const insetW = total * 0.40;
+    const centerX = insetX + insetW / 2;
+    const centerY = BASE_TOP + 14 + (BASE_BOTTOM - BASE_TOP - 30) / 2;
+    // Canvas được vẽ kèm machineShiftX() (căn giữa cả cụm máy) -> phải cộng cùng độ dịch.
+    const px = offX + (centerX + machineShiftX()) * scale;
+    const py = offY + centerY * scale;
+    box.style.left = (px / rect.width * 100) + '%';
+    box.style.top = (py / rect.height * 100) + '%';
+  }
+
   function resize() {
     if (!canvas || !ctx) return;
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    if (!rect.width || !rect.height) return false;
+    const nextW = Math.round(rect.width * Math.min(2, window.devicePixelRatio || 1));
+    const nextH = Math.round(rect.height * Math.min(2, window.devicePixelRatio || 1));
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
+    // Chỉ set width/height khi thật sự đổi: gán canvas.width/height sẽ xóa canvas.
+    if (canvas.width !== nextW || canvas.height !== nextH) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+    }
     scale = Math.min(rect.width / WORLD_W, rect.height / WORLD_H);
     offX = (rect.width - WORLD_W * scale) / 2;
     offY = (rect.height - WORLD_H * scale) / 2;
+    positionBet();
+    return true;
   }
 
   /* ---------------- Sinh 90 số + xáo trộn Fisher-Yates ---------------- */
@@ -276,11 +350,14 @@ const Physics = (() => {
   function emptySlots(count) { return Array.from({ length: count }, () => []); }
   function slotsFromDrawn(drawn) {
     const list = Array.isArray(drawn) ? drawn : [];
-    slotCount = countFor(list.length);
+    const nextCount = countFor(list.length);
+    const changed = nextCount !== slotCount;
+    slotCount = nextCount;
     const slots = emptySlots(slotCount);
     list.slice(0, slotCount * SLOTS.perSlot).forEach((n, i) => {
       slots[Math.floor(i / SLOTS.perSlot)].push(Number(n));
     });
+    if (changed) positionBet();
     return slots;
   }
   function syncSlots(drawn) {
@@ -292,7 +369,7 @@ const Physics = (() => {
   }
   function openSlotIndex() {
     for (let i = 0; i < slotCount; i++) if ((slotBalls[i] || []).length < SLOTS.perSlot) return i;
-    if (slotCount < SLOTS.maxCount) { slotCount += 1; if (!slotBalls[slotCount - 1]) slotBalls[slotCount - 1] = []; return slotCount - 1; }
+    if (slotCount < SLOTS.maxCount) { slotCount += 1; if (!slotBalls[slotCount - 1]) slotBalls[slotCount - 1] = []; positionBet(); return slotCount - 1; }
     return SLOTS.maxCount - 1;
   }
   function slotCenterX(index) { return SLOTS.x + index * (SLOTS.w + SLOTS.gap) + SLOTS.w / 2; }
@@ -325,14 +402,26 @@ const Physics = (() => {
     Events.on(engine, 'beforeUpdate', applyForces);
     const step = 1000 / 60;
     // Tạm dừng vòng lặp khi lồng cầu đứng yên (Runner.stop tương đương với setInterval).
+    let idleFrames = 0;
     timer = setInterval(() => {
-      if (!physicsActive()) return;
+      if (!physicsActive()) {
+        // Khi đứng yên vẫn vẽ lại thưa để phục hồi nếu canvas bị browser xóa (tab ẩn/compositor).
+        idleFrames += 1;
+        if (idleFrames % 60 === 0) draw();
+        return;
+      }
+      idleFrames = 0;
       Engine.update(engine, step);
       updateAnimations(step);
       draw();
     }, step);
     resize();
-    window.addEventListener('resize', resize);
+    draw();
+    window.addEventListener('resize', () => { resize(); draw(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && engine) { resize(); draw(); }
+    });
+    window.addEventListener('pageshow', () => { if (engine) { resize(); draw(); } });
   }
 
   /* ---------------- Điều khiển quay / gió / hãm ---------------- */
@@ -375,13 +464,7 @@ const Physics = (() => {
 
     if (gateOpenAt && rolling && !resultSent && !isSpinning && engine.timing.timestamp >= gateOpenAt) {
       gateOpenAt = 0;
-      Body.setPosition(gate, { x: GATE_OPEN.x, y: GATE_OPEN.y });
-      let best = null, bestD = Infinity;
-      for (const ball of balls.values()) {
-        const d = Math.hypot(ball.position.x - CAGE.x, ball.position.y - (CAGE.y - CAGE.r));
-        if (d < bestD) { bestD = d; best = ball; }
-      }
-      emitBall(best);
+      captureBall();
     }
 
     // Idle / đang hãm: KHÔNG có gió hay lực đẩy lên. Trọng lực (y = 1.2) tự kéo
@@ -389,33 +472,42 @@ const Physics = (() => {
     if (!isSpinning) return;
 
     for (const ball of balls.values()) {
+      if (rollingBall && ball === rollingBall.ball) continue; // bi đang được đưa ra ống
       const dx = ball.position.x - CAGE.x;
       const dy = ball.position.y - CAGE.y;
       const dist = Math.hypot(dx, dy) || 1;
-      // 0 ở đáy lồng, 1 ở đỉnh: giảm dần lực khi bi tiến sát nóc để không ép dính trần.
+      // 1 ở đáy, 0 ở nóc: vòi khí thổi mạnh từ đáy lên, yếu dần khi tới nóc
+      // (vẫn đủ để bóng bốc lên chạm nóc rồi rơi tự do xuống lại).
       const fromBottom = Math.max(0, Math.min(1, (CAGE.y + CAGE.r - ball.position.y) / (2 * CAGE.r)));
-      const topFade = Math.max(0.05, 1 - Math.pow(fromBottom, 2.2));
-      const lift = ball.mass * 0.0011 * topFade;
-      const swirl = ball.mass * (0.0010 * Math.sin(now / 170 + dy / 28)
-        + (Math.random() - 0.5) * 0.0005) * topFade;
-      const inward = dist > CAGE.r * 0.9 ? ball.mass * 0.0003 * topFade : 0;
-      const nearGap = Math.abs(dx) < 26 && dy < -CAGE.r + 46;
-      const jet = nearGap ? ball.mass * 0.0015 * topFade : 0;
+      // Vòi phun nằm ở đáy giữa: gần trục giữa thì luồng khí mạnh hơn.
+      const centerFactor = Math.max(0.3, 1 - Math.abs(dx) / (CAGE.r * 1.15));
+      const lift = ball.mass * (0.0009 + 0.0071 * Math.pow(fromBottom, 0.8)) * centerFactor;
+      // Xoáy liên tục: hướng tiếp tuyến đổi chiều chậm + nhiễu ngẫu nhiên.
+      const swirlDir = Math.sin(now / 1300) >= 0 ? 1 : -1;
+      const swirl = ball.mass * 0.0011 * swirlDir;
+      const turb = ball.mass * (0.0009 * Math.sin(now / 110 + ball.position.y / 31 + ball.id * 1.7)
+        + (Math.random() - 0.5) * 0.0014);
+      // Gần thành thì hút nhẹ vào trong để bi quay lại luồng khí.
+      const inward = dist > CAGE.r * 0.86 ? ball.mass * 0.0005 * fromBottom : 0;
       Body.applyForce(ball, ball.position, {
-        x: swirl - inward * dx / dist - (nearGap ? dx * 0.00014 * ball.mass * topFade : 0),
-        y: -lift - jet - inward * dy / dist,
+        x: turb + swirl * (-dy / dist) - inward * dx / dist,
+        y: -lift + swirl * (dx / dist) - inward * dy / dist,
       });
+      const cap = isSpinning ? 4.2 : 2.4;
       const speed = Math.hypot(ball.velocity.x, ball.velocity.y);
-      if (speed > 2.4) Body.setVelocity(ball, { x: ball.velocity.x * 2.4 / speed, y: ball.velocity.y * 2.4 / speed });
+      if (speed > cap) Body.setVelocity(ball, { x: ball.velocity.x * cap / speed, y: ball.velocity.y * cap / speed });
     }
   }
 
-  function emitBall(ball) {
-    if (!ball || resultSent) return;
+  // Khoang hứng ở đáy lồng nhận 1 bi NGẪU NHIÊN rồi đẩy bi đó lên ống dẫn.
+  function captureBall() {
+    if (resultSent) return;
+    const list = [...balls.values()];
+    if (!list.length) return;
     resultSent = true;
     rolling = false;
     airUntil = 0;
-    Body.setPosition(gate, { x: GATE_CLOSED.x, y: GATE_CLOSED.y });
+    const ball = list[Math.floor(Math.random() * list.length)];
     const number = Number(ball.plugin.number);
     const slot = openSlotIndex();
     if (!slotBalls[slot]) slotBalls[slot] = [];
@@ -425,8 +517,12 @@ const Physics = (() => {
     const dropPoint = slotDropPoint(slot);
     Body.setVelocity(ball, { x: 0, y: 0 });
     Body.setAngularVelocity(ball, 0);
-    Body.setPosition(ball, { x: CAGE.x, y: CAGE.y - CAGE.r - 2 });
-    rollingBall = { ball, number, slot, t: 0, targetX, dropPoint };
+    ball.isSensor = true; // không va chạm với các bi khác khi đang được đưa lên ống
+    rollingBall = {
+      ball, number, slot, targetX, dropPoint, t: 0,
+      riseMs: Math.max(900, Math.round(ROLL_MS * 0.5)),
+      from: { x: ball.position.x, y: ball.position.y },
+    };
     settleUntil = performance.now() + 900;
     // Đã tắt toàn bộ âm thanh lồng cầu; chỉ giữ bot đọc số.
   }
@@ -434,7 +530,7 @@ const Physics = (() => {
   // Cửa thả tại tâm cột: mở khi bi đang đi qua ray tới cột đích.
   function doorState() {
     if (!rollingBall) return null;
-    const k = rollingBall.t / ROLL_MS;
+    const k = (rollingBall.t - (rollingBall.riseMs || 0)) / ROLL_MS;
     // Cửa chỉ mở khi bi ĐÃ chạm đúng cx (k >= 0.78) và đóng khi bi vào cột.
     if (k < 0.78 || k >= 1) return null;
     return rollingBall.slot;
@@ -447,10 +543,34 @@ const Physics = (() => {
     }
     if (!rollingBall) return;
     rollingBall.t += dt;
-    const k = Math.min(1, rollingBall.t / ROLL_MS);
+    const riseMs = rollingBall.riseMs || 0;
     const targetX = rollingBall.targetX;   // cx đã khóa lúc bắn
     const dropY = rollingBall.dropPoint.y; // vị trí xếp trên cùng đã khóa
     let x, y;
+
+    if (riseMs && rollingBall.t < riseMs) {
+      // Chặng 0: bi rơi vào khoang hứng dưới đáy rồi được đẩy thẳng lên miệng ống.
+      const f = rollingBall.t / riseMs;
+      const pocketY = CAGE.y + CAGE.r - BALL_R - 8;
+      const mouthY = TUBE[0][1];
+      const smooth = (q) => q * q * (3 - 2 * q);
+      if (f < 0.4) {
+        const e = smooth(f / 0.4);
+        x = rollingBall.from.x + (CAGE.x - rollingBall.from.x) * e;
+        y = rollingBall.from.y + (pocketY - rollingBall.from.y) * e;
+      } else {
+        const q = (f - 0.4) / 0.6;
+        const e = smooth(q);
+        x = CAGE.x + Math.sin(q * Math.PI * 2) * 1.5;
+        y = pocketY + (mouthY - pocketY) * e;
+      }
+      Body.setPosition(rollingBall.ball, { x, y });
+      Body.setVelocity(rollingBall.ball, { x: 0, y: 0 });
+      Body.setAngularVelocity(rollingBall.ball, rollingBall.ball.angularVelocity * 0.9);
+      return;
+    }
+
+    const k = Math.min(1, (rollingBall.t - riseMs) / ROLL_MS);
     if (k < 0.42) {
       // Chặng 1: từ đỉnh lồng theo đường cong vào ĐẦU ray (CHUTE_END).
       const f = (k / 0.42) * (TUBE.length - 1);
@@ -459,16 +579,19 @@ const Physics = (() => {
       x = TUBE[i][0] + (TUBE[i + 1][0] - TUBE[i][0]) * t;
       y = TUBE[i][1] + (TUBE[i + 1][1] - TUBE[i][1]) * t;
     } else if (k < 0.78) {
-      // Chặng 2: trượt ngang TRONG lòng ray, dừng ĐÚNG cx (clamp, không vượt).
+      // Chặng 2: trượt ngang từ từ TRONG lòng ray, dừng ĐÚNG cx (clamp, không vượt).
       const f = (k - 0.42) / 0.36;
       const ease = f * f * (3 - 2 * f);
       x = Math.min(targetX, CHUTE_END.x + (targetX - CHUTE_END.x) * ease);
       y = RAIL_Y;
     } else {
-      // Chặng 3: ngay khi chạm cx -> cửa mở, rơi thẳng đứng (ease-in như trọng lực).
+      // Chặng 3: rơi từ từ theo máng cong vào miệng cột (ease-in-out, không tốc biến).
       const f = (k - 0.78) / 0.22;
-      x = targetX;
-      y = RAIL_Y + (dropY - RAIL_Y) * f * f;
+      const ease = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+      y = RAIL_Y + (dropY - RAIL_Y) * ease;
+      // Đường cong nhẹ sang phải rồi về tâm cột (đúng máng thuỷ tinh).
+      const bend = Math.sin(f * Math.PI) * 6;
+      x = targetX + bend;
     }
     Body.setPosition(rollingBall.ball, { x, y });
     Body.setVelocity(rollingBall.ball, { x: 0, y: 0 });
@@ -504,11 +627,10 @@ const Physics = (() => {
     const half = SPRITE_SIZE / 2;
     ctx.save();
     ctx.translate(x, y);
-    // Thân bóng xoay theo vật lý, chữ số giữ nguyên để đọc được từ xa.
-    ctx.save();
+    // Bóng nằm tự nhiên: số xoay cùng thân bóng (có thể nghiêng/ngược),
+    // dấu chấm dưới số giúp xác định chiều đọc.
     ctx.rotate(angle);
     ctx.drawImage(body, -half, -half, SPRITE_SIZE, SPRITE_SIZE);
-    ctx.restore();
     ctx.drawImage(digits, -half, -half, SPRITE_SIZE, SPRITE_SIZE);
     ctx.restore();
   }
@@ -525,176 +647,350 @@ const Physics = (() => {
   }
 
   // BỆ ĐỠ liên mạch: một tấm đế chung cho cả lồng và các cột.
+  // BỆ ĐỠ kiểu bản v2: bục đồng/gỗ có viền vàng, ô lõm trang trí.
   function drawBase() {
     const left = CAGE.x - CAGE.r - 16;
     const right = SLOTS.x + slotCount * (SLOTS.w + SLOTS.gap) + 14;
+    const total = right - left;
+    // Thân bục
     const grad = ctx.createLinearGradient(0, BASE_TOP, 0, BASE_BOTTOM);
-    grad.addColorStop(0, 'rgba(120,24,18,.98)');
-    grad.addColorStop(1, 'rgba(52,8,6,.98)');
+    grad.addColorStop(0, '#6e3c03');
+    grad.addColorStop(.18, '#e8c46a');
+    grad.addColorStop(.45, '#b07a2a');
+    grad.addColorStop(.75, '#7a4a18');
+    grad.addColorStop(1, '#3d1f0a');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(left, BASE_TOP);
-    ctx.lineTo(right, BASE_TOP);
-    ctx.lineTo(right - 10, BASE_BOTTOM);
-    ctx.lineTo(left + 10, BASE_BOTTOM);
+    ctx.moveTo(left + 8, BASE_TOP);
+    ctx.lineTo(right - 8, BASE_TOP);
+    ctx.lineTo(right, BASE_TOP + 10);
+    ctx.lineTo(right - 12, BASE_BOTTOM);
+    ctx.lineTo(left + 12, BASE_BOTTOM);
+    ctx.lineTo(left, BASE_TOP + 10);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#ffd977';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    // Đường viền nền ngang chung
-    ctx.beginPath();
-    ctx.moveTo(left, BASE_TOP);
-    ctx.lineTo(right, BASE_TOP);
-    ctx.strokeStyle = 'rgba(255,218,119,.7)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  // Khung đỡ CONG ôm sát đáy quả cầu.
-  function drawCradle() {
-    ctx.beginPath();
-    ctx.arc(CAGE.x, CAGE.y, CAGE.r + 9, 0.16 * Math.PI, 0.84 * Math.PI);
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = 'rgba(60,10,8,.98)';
-    ctx.stroke();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,218,119,.85)';
-    ctx.stroke();
-    // Cổ dẫn khí từ quạt lên đáy lồng (kín hai bên).
-    const ductW = FAN.w + 10;
-    ctx.fillStyle = 'rgba(30,6,5,.95)';
-    ctx.fillRect(CAGE.x - ductW / 2, CAGE.y + CAGE.r - 6, ductW, BASE_TOP - (CAGE.y + CAGE.r - 6) + 12);
-    ctx.strokeStyle = '#ffd977';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(CAGE.x - ductW / 2, CAGE.y + CAGE.r - 6, ductW, BASE_TOP - (CAGE.y + CAGE.r - 6) + 12);
-    // Lưới chắn tại điểm tiếp xúc (khe nhỏ hơn đường kính bi).
-    ctx.strokeStyle = 'rgba(255,218,119,.8)';
-    ctx.lineWidth = 1.5;
-    for (let gx = CAGE.x - ductW / 2 + 6; gx < CAGE.x + ductW / 2; gx += 7) {
-      ctx.beginPath();
-      ctx.moveTo(gx, CAGE.y + CAGE.r - 6);
-      ctx.lineTo(gx, CAGE.y + CAGE.r + 4);
-      ctx.stroke();
+    ctx.strokeStyle = '#fff3b8'; ctx.lineWidth = 2.5; ctx.stroke();
+    // Viền vàng trên mặt bục
+    ctx.strokeStyle = 'rgba(255,232,150,.75)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(left + 14, BASE_TOP + 6); ctx.lineTo(right - 14, BASE_TOP + 6); ctx.stroke();
+    // Ô lõm trái (trang trí / khu điều khiển như bản v2)
+    const inset = (x, w, h) => {
+      roundRectPath(x, BASE_TOP + 14, w, h, 10);
+      const g = ctx.createLinearGradient(0, BASE_TOP + 14, 0, BASE_TOP + 14 + h);
+      g.addColorStop(0, 'rgba(24,10,4,.95)'); g.addColorStop(1, 'rgba(58,30,12,.95)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,214,130,.8)'; ctx.lineWidth = 2; ctx.stroke();
+    };
+    // Ô lõm bên trái canh giữa quả cầu (khu quạt/điều khiển)
+    const insetW = total * 0.24;
+    inset(CAGE.x - insetW / 2, insetW, BASE_BOTTOM - BASE_TOP - 30);
+    // Ô lõm phải khu mức cược
+    const rightW = total * 0.40;
+    inset(left + total * 0.52, rightW, BASE_BOTTOM - BASE_TOP - 30);
+    // Họa tiết chấm vàng
+    ctx.fillStyle = 'rgba(255,225,140,.55)';
+    for (let x = left + 24; x < right - 24; x += 34) {
+      ctx.beginPath(); ctx.arc(x, BASE_TOP + 6, 1.6, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  // CỤM MOTOR + CÁNH QUẬT NẰM NGANG bên trong bệ (side-view).
-  // Không còn hộp quay mặt ra trước, không có vệt trắng phía trên.
-  function drawFan() {
-    const cx = CAGE.x;
-    const cy = FAN.y;
-    // Thân motor nằm ngang
-    roundRectPath(cx - FAN.w / 2, cy - FAN.h / 2, FAN.w, FAN.h, 4);
-    ctx.fillStyle = 'rgba(24,5,4,.96)';
-    ctx.fill();
-    ctx.strokeStyle = '#ffd977';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    // Trục quay ngang + cánh quạt nhìn từ bên (đĩa mỏng xoay theo trục ngang)
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(1, Math.max(0.15, Math.abs(Math.cos(fanAngle))));
+  // Đế đồng đỡ quả cầu thuỷ tinh (kiểu bản v2) + cổ nối xuống bệ.
+  function drawCradle() {
+    const sphereBottom = CAGE.y + CAGE.r;
+    const cradleTopY = sphereBottom - 18;      // ôm vào phần dưới quả cầu
+    const cradleBotY = BASE_TOP + 2;
+    const topW = CAGE.r * 0.74;
+    const botW = CAGE.r * 1.04;
+    // Cổ dẫn xuống bệ (ẩn trong bệ) - giữ duct để hợp fan/bottom-grille
+    const ductW = FAN.w + 10;
+    ctx.fillStyle = 'rgba(45,24,10,.95)';
+    ctx.fillRect(CAGE.x - ductW / 2, sphereBottom - 4, ductW, BASE_TOP - (sphereBottom - 4) + 14);
+
+    const cg = ctx.createLinearGradient(CAGE.x - botW / 2, cradleTopY, CAGE.x + botW / 2, cradleTopY);
+    cg.addColorStop(0, '#6e3c03');
+    cg.addColorStop(0.25, '#ffdf78');
+    cg.addColorStop(0.5, '#d98f16');
+    cg.addColorStop(0.78, '#ffe89e');
+    cg.addColorStop(1, '#5e3202');
     ctx.beginPath();
-    ctx.ellipse(0, 0, FAN.w * 0.22, FAN.h * 0.34, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,212,94,.85)';
+    ctx.moveTo(CAGE.x - topW / 2, cradleTopY);
+    ctx.lineTo(CAGE.x + topW / 2, cradleTopY);
+    ctx.lineTo(CAGE.x + botW / 2, cradleBotY);
+    ctx.quadraticCurveTo(CAGE.x, cradleBotY + 14, CAGE.x - botW / 2, cradleBotY);
+    ctx.closePath();
+    ctx.fillStyle = cg;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.7)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#fff3b8';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    ctx.restore();
+
+    // Gờ cong (miến cong) ôm đáy cầu - đế ngắn
     ctx.beginPath();
-    ctx.moveTo(cx - FAN.w / 2 + 4, cy);
-    ctx.lineTo(cx + FAN.w / 2 - 4, cy);
-    ctx.strokeStyle = 'rgba(255,218,119,.5)';
-    ctx.lineWidth = 1.5;
+    ctx.arc(CAGE.x, CAGE.y, CAGE.r + 4, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(196,132,42,.95)';
     ctx.stroke();
-    // Ống dẫn khí + lưới chắn nối THẲNG từ motor lên đáy lồng (xem drawCradle).
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,236,170,.95)';
+    ctx.stroke();
   }
 
-  // Nét liền quanh lồng, chừa khe ở đỉnh.
+  // CỤM MOTOR + CÁNH QUẬT NẰM NGANG trong bệ (mờ đi cho hợp thiết kế thuỷ tinh).
+  function drawFan() {
+    const cx = CAGE.x, cy = FAN.y;
+    ctx.save();
+    ctx.globalAlpha = .35;
+    roundRectPath(cx - FAN.w / 2, cy - FAN.h / 2, FAN.w, FAN.h, 4);
+    ctx.fillStyle = 'rgba(24,12,6,.9)'; ctx.fill();
+    ctx.strokeStyle = '#ffe08a'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.translate(cx, cy);
+    ctx.scale(1, Math.max(0.15, Math.abs(Math.cos(fanAngle))));
+    ctx.beginPath(); ctx.ellipse(0, 0, FAN.w * .22, FAN.h * .34, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,212,94,.8)'; ctx.fill();
+    ctx.restore();
+  }
+
+  // Viền quả cầu thuỷ tinh kiểu bản v2: viền kính + gờ đồng, chừa khe ở đỉnh cho ống.
+  function drawCollar() {
+    const collarY = CAGE.y - CAGE.r;
+    const collarW = CAGE_GAP + 26;
+    const cg = ctx.createLinearGradient(CAGE.x - collarW / 2, collarY - 10, CAGE.x + collarW / 2, collarY - 10);
+    cg.addColorStop(0,'#7a4a10'); cg.addColorStop(.35,'#ffe08a'); cg.addColorStop(.6,'#d89a2a'); cg.addColorStop(1,'#6a3a08');
+    ctx.fillStyle = cg;
+    roundRectPath(CAGE.x - collarW / 2, collarY - 14, collarW, 16, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#fff3b8'; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+
   function drawCageOutline() {
     const half = Math.asin((CAGE_GAP / 2) / CAGE.r);
     const a0 = -Math.PI / 2 + half + 0.02;
     const a1 = Math.PI * 1.5 - half - 0.02;
-    ctx.beginPath();
-    ctx.arc(CAGE.x, CAGE.y, CAGE.r, a0, a1);
-    ctx.lineWidth = WALL_T;
-    ctx.strokeStyle = 'rgba(70,12,10,.95)';
-    ctx.stroke();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,218,119,.9)';
-    ctx.stroke();
+    const ring = (r, w, color) => {
+      ctx.beginPath(); ctx.arc(CAGE.x, CAGE.y, r, a0, a1);
+      ctx.lineWidth = w; ctx.strokeStyle = color; ctx.stroke();
+    };
+    // viền ngoài đồng
+    ring(CAGE.r + 5, 10, 'rgba(120,68,20,.9)');
+    ring(CAGE.r + 5, 4.5, 'rgba(255,224,140,.95)');
+    // viền kính trong
+    ring(CAGE.r - 2, 2.5, 'rgba(255,252,235,.7)');
+    ring(CAGE.r - 8, 1.5, 'rgba(255,245,210,.35)');
+    drawCollar();
   }
 
-  // Ống + ray: hai thành song song, nét liền. Cửa thả hở tại cột đích.
-  function drawTubeAndRail() {
-    const offset = TUBE_GAP / 2 + WALL_T / 2;
-    for (const sign of [-1, 1]) {
-      ctx.beginPath();
-      for (let i = 0; i < TUBE.length; i++) {
-        let nx = 0, ny = 0;
-        if (i === 0) { nx = -(TUBE[1][1] - TUBE[0][1]); ny = TUBE[1][0] - TUBE[0][0]; }
-        else if (i === TUBE.length - 1) { nx = -(TUBE[i][1] - TUBE[i - 1][1]); ny = TUBE[i][0] - TUBE[i - 1][0]; }
-        else { nx = -(TUBE[i + 1][1] - TUBE[i - 1][1]); ny = TUBE[i + 1][0] - TUBE[i - 1][0]; }
-        const len = Math.hypot(nx, ny) || 1;
-        const px = TUBE[i][0] + nx / len * offset * sign;
-        const py = TUBE[i][1] + ny / len * offset * sign;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.lineWidth = WALL_T;
-      ctx.strokeStyle = 'rgba(70,12,10,.95)';
-      ctx.stroke();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = 'rgba(255,218,119,.85)';
-      ctx.stroke();
-    }
+  // Ống dẫn + ray ngang kiểu bản v2: ống kính trong, bo cong 90°, hatch cửa thả.
+  function strokeGlassPath(drawPath, width) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = width + 4; ctx.strokeStyle = 'rgba(80,28,10,.60)'; drawPath(); ctx.stroke();
+    ctx.lineWidth = width * 0.78; ctx.strokeStyle = 'rgba(255,224,145,.30)'; drawPath(); ctx.stroke();
+    ctx.lineWidth = width * 0.48; ctx.strokeStyle = 'rgba(255,252,235,.24)'; drawPath(); ctx.stroke();
+    ctx.lineWidth = Math.max(1.5, width * 0.18); ctx.strokeStyle = 'rgba(255,255,255,.50)'; drawPath(); ctx.stroke();
+    ctx.restore();
+  }
 
-    // Ray ngang (thành trên + thành dưới). Thành dưới có cửa thả tại cột đích.
+  function drawTubeAndRail() {
+    const pipeW = TUBE_GAP + 2;
+    const right = RAIL_RIGHT(slotCount) + 40;
     const left = RAIL_LEFT;
-    const right = RAIL_RIGHT(slotCount);
     const door = doorState();
     const doorX = door != null ? slotCenterX(door) : -1;
     const doorHalf = SLOTS.w * 0.42;
-    const railY = [RAIL_Y - RAIL_HALF, RAIL_Y + RAIL_HALF];
-    for (let w = 0; w < 2; w++) {
-      const yy = railY[w];
-      ctx.lineWidth = WALL_T;
-      ctx.strokeStyle = 'rgba(70,12,10,.95)';
-      if (w === 1 && doorX >= 0) {
-        ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(doorX - doorHalf, yy); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(doorX + doorHalf, yy); ctx.lineTo(right, yy); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(doorX - doorHalf, yy);
-        ctx.moveTo(doorX + doorHalf, yy); ctx.lineTo(right, yy);
-        ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,218,119,.85)'; ctx.stroke();
-        // Viền cửa mở
+
+    // 1 đường ống liền: đứng lên -> bo 90° -> ngang sang phải (kiểu v2)
+    const mouthY = CAGE.y - CAGE.r + 10; // đi sâu vào lồng cầu một chút
+    const drawMainPipe = () => {
+      ctx.beginPath();
+      ctx.moveTo(CAGE.x, mouthY);
+      ctx.lineTo(CAGE.x, BEND_CY);
+      // bo cong 90° (arcTo)
+      ctx.arcTo(CAGE.x, RAIL_Y, right, RAIL_Y, BEND_R);
+      // ngang sang phải tới cuối ống
+      ctx.lineTo(right, RAIL_Y);
+    };
+    strokeGlassPath(drawMainPipe, pipeW);
+
+    // Miệng ống mở loe trong lồng cầu để banh lọt vào
+    const flareTop = CAGE.y - CAGE.r - 12;
+    const flareBot = mouthY;
+    const halfW = pipeW / 2;
+    const flare = halfW + 10;
+    ctx.save();
+    ctx.lineCap = 'round';
+    const lip = (x1,x2) => {
+      ctx.beginPath(); ctx.moveTo(x1, flareBot); ctx.lineTo(x2, flareTop);
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,224,140,.95)'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1, flareBot); ctx.lineTo(x2, flareTop);
+      ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,252,235,.9)'; ctx.stroke();
+    };
+    lip(CAGE.x - halfW, CAGE.x - flare);
+    lip(CAGE.x + halfW, CAGE.x + flare);
+    // viền miệng loe
+    ctx.beginPath();
+    ctx.ellipse(CAGE.x, flareTop, flare, 4, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,224,140,.95)'; ctx.stroke();
+    ctx.restore();
+
+    // Viền vàng mảnh mép ống ngang (trên). Mép dưới chừa hở tại vị trí phễu/hatch.
+    const railTopY = RAIL_Y - (pipeW / 2) - 1;
+    const railBotY = RAIL_Y + (pipeW / 2) + 1;
+    const seg = (yy, x1, x2) => {
+      ctx.beginPath(); ctx.moveTo(x1, yy); ctx.lineTo(x2, yy);
+      ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(255,220,140,.95)'; ctx.stroke();
+    };
+    // mép trên liền
+    seg(railTopY, left, right);
+    // mép dưới: chừa hở tại mỗi cột để không chắn miệng phễu
+    let cursor = left;
+    for (let i = 0; i < slotCount; i++) {
+      const cx = slotCenterX(i);
+      const gapL = cx - doorHalf;
+      const gapR = cx + doorHalf;
+      if (gapL > cursor) seg(railBotY, cursor, gapL);
+      // đánh dấu cửa đang mở
+      if (door === i) {
         ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(doorX - doorHalf, yy - 6); ctx.lineTo(doorX - doorHalf, yy + 6);
-        ctx.moveTo(doorX + doorHalf, yy - 6); ctx.lineTo(doorX + doorHalf, yy + 6); ctx.stroke();
-      } else {
-        ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
-        ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,218,119,.85)';
-        ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(gapL, railBotY - 6); ctx.lineTo(gapL, railBotY + 6);
+        ctx.moveTo(gapR, railBotY - 6); ctx.lineTo(gapR, railBotY + 6); ctx.stroke();
+      }
+      cursor = gapR;
+    }
+    if (cursor < right) seg(railBotY, cursor, right);
+
+    // Hatches/cửa thả nhỏ tại mỗi cột (kiểu v2)
+    for (let i = 0; i < slotCount; i++) {
+      const cx = slotCenterX(i);
+      const open = door === i;
+      const hy = RAIL_Y + pipeW / 2 + 1;
+      const hw = SLOTS.w * 0.42;
+      ctx.save();
+      ctx.translate(cx - hw, hy);
+      ctx.rotate(open ? 0.9 : 0);
+      const hg = ctx.createLinearGradient(0, -3, 0, 5);
+      hg.addColorStop(0, '#fff5bd'); hg.addColorStop(.5, '#e8a828'); hg.addColorStop(1, '#854e04');
+      ctx.fillStyle = hg;
+      roundRectPath(0, -2.5, hw * 2, 5, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,252,220,.9)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+      if (open) {
+        ctx.fillStyle = 'rgba(18,4,1,.45)';
+        roundRectPath(cx - hw, RAIL_Y + 2, hw * 2, pipeW / 2 - 1, 2);
+        ctx.fill();
       }
     }
+
+    // Mặt bích đồng nối ống vào hộp LED (đầu phải)
+    const capX = right;
+    const capH = pipeW + 18;
+    const capG = ctx.createLinearGradient(capX, RAIL_Y - capH / 2, capX, RAIL_Y + capH / 2);
+    capG.addColorStop(0,'#fff2b2'); capG.addColorStop(.5,'#d48d17'); capG.addColorStop(1,'#6e3f02');
+    ctx.fillStyle = capG;
+    roundRectPath(capX - 2, RAIL_Y - capH / 2, 14, capH, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#fff8cf'; ctx.lineWidth = 1; ctx.stroke();
   }
 
-  // Thân cột + bi tĩnh + nhãn: nằm DƯỚI viên bi đang di chuyển.
+  // Ống dẫn từ khoang hứng đi lên miệng lồng (bóng được đẩy lên trong ống này).
+  function drawGuideTube() {
+    const x = CAGE.x;
+    const topY = TUBE[0][1] + 2;
+    const botY = CAGE.y + CAGE.r - 26;   // chạm miệng khoang hứng
+    const half = BALL_R + 3;
+    ctx.save();
+    // Lòng ống mờ
+    const inner = ctx.createLinearGradient(x - half, 0, x + half, 0);
+    inner.addColorStop(0, 'rgba(255,236,190,.18)');
+    inner.addColorStop(.45, 'rgba(255,255,250,.06)');
+    inner.addColorStop(1, 'rgba(255,236,190,.18)');
+    ctx.fillStyle = inner;
+    ctx.fillRect(x - half, topY, half * 2, botY - topY);
+    // Hai thành kính
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + sx * half, topY);
+      ctx.lineTo(x + sx * half, botY);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(120,70,25,.55)'; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + sx * half, topY);
+      ctx.lineTo(x + sx * half, botY);
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,236,170,.85)'; ctx.stroke();
+    }
+    // Khớp nối ống
+    for (let yy = botY - 40; yy > topY; yy -= 56) {
+      ctx.beginPath();
+      ctx.moveTo(x - half, yy);
+      ctx.lineTo(x + half, yy);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,240,200,.18)';
+      ctx.stroke();
+    }
+    // Highlight dọc
+    ctx.beginPath();
+    ctx.moveTo(x - half * 0.5, topY + 4);
+    ctx.lineTo(x - half * 0.5, botY - 4);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255,255,255,.35)';
+    ctx.stroke();
+    // Cổ đồng nối ống vào khoang hứng
+    const ringG = ctx.createLinearGradient(x - half - 4, 0, x + half + 4, 0);
+    ringG.addColorStop(0, '#6a3a08'); ringG.addColorStop(.5, '#ffe08a'); ringG.addColorStop(1, '#6a3a08');
+    ctx.fillStyle = ringG;
+    ctx.fillRect(x - half - 4, botY - 5, (half + 4) * 2, 6);
+    ctx.restore();
+  }
+
+  // Khoang hứng bóng ở đáy lồng: nhận 1 bi rồi đẩy lên ống dẫn.
+  function drawPocket() {
+    const cy = CAGE.y + CAGE.r - 12;
+    const w = BALL_R * 2.6;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(CAGE.x - w / 2, cy - 14);
+    ctx.bezierCurveTo(CAGE.x - w / 2, cy + 12, CAGE.x + w / 2, cy + 12, CAGE.x + w / 2, cy - 14);
+    ctx.closePath();
+    const inner = ctx.createLinearGradient(0, cy - 14, 0, cy + 10);
+    inner.addColorStop(0, 'rgba(20,6,2,.9)');
+    inner.addColorStop(1, 'rgba(70,34,10,.95)');
+    ctx.fillStyle = inner;
+    ctx.fill();
+    const rim = ctx.createLinearGradient(CAGE.x - w / 2, 0, CAGE.x + w / 2, 0);
+    rim.addColorStop(0, '#6a3a08'); rim.addColorStop(.5, '#ffe08a'); rim.addColorStop(1, '#6a3a08');
+    ctx.strokeStyle = rim; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(CAGE.x - w / 2, cy - 14);
+    ctx.bezierCurveTo(CAGE.x - w / 2, cy + 12, CAGE.x + w / 2, cy + 12, CAGE.x + w / 2, cy - 14);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(CAGE.x, cy - 14, w / 2, 4, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,232,150,.9)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+
+  // Thân cột/ống đựng kiểu bản v2: ống gỗ hồng mộc, viền đồng, bảng nhãn vàng.
   function drawSlotBodies() {
     for (let i = 0; i < slotCount; i++) {
       const x = SLOTS.x + i * (SLOTS.w + SLOTS.gap);
       const cx = x + SLOTS.w / 2;
       const y = SLOT_BODY_TOP;
-      const colH = SLOT_BODY_H;
+      const colH = BASE_TOP - y + 4;
       const r = 8;
 
-      // Nền tối miệng oval (chỉ fill, viền sẽ vẽ sau cùng).
+      // Bóng đổ chân ống
       ctx.beginPath();
-      ctx.ellipse(cx, y, SLOTS.w / 2, 10, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(20,4,3,.9)';
+      ctx.ellipse(cx, y + colH + 6, SLOTS.w * 0.62, 5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(10,2,1,.45)';
       ctx.fill();
 
-      // Thân cột: 2 thành dọc + đáy bo tròn, không cạnh trên cản bi.
+      // Nền tối miệng oval (fill; viền vẽ sau cùng).
+      ctx.beginPath();
+      ctx.ellipse(cx, y, SLOTS.w / 2, 10, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18,6,4,.95)';
+      ctx.fill();
+
+      // Thân ống gỗ hồng mộc (gradient ngang tạo cảm giác trụ tròn)
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x, y + colH - r);
@@ -702,34 +998,105 @@ const Physics = (() => {
       ctx.lineTo(x + SLOTS.w - r, y + colH);
       ctx.arcTo(x + SLOTS.w, y + colH, x + SLOTS.w, y + colH - r, r);
       ctx.lineTo(x + SLOTS.w, y);
-      ctx.fillStyle = 'rgba(40,8,6,.92)';
+      const wood = ctx.createLinearGradient(x, 0, x + SLOTS.w, 0);
+      wood.addColorStop(0, '#1f0906');
+      wood.addColorStop(0.26, '#571f14');
+      wood.addColorStop(0.52, '#3b130c');
+      wood.addColorStop(0.82, '#290c07');
+      wood.addColorStop(1, '#140503');
+      ctx.fillStyle = wood;
       ctx.fill();
-      ctx.strokeStyle = '#ffd977';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,212,110,.35)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
+      // Vệt sáng dọc trên gỗ
+      ctx.strokeStyle = 'rgba(255,215,165,.20)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + SLOTS.w * 0.28, y + 8);
+      ctx.lineTo(x + SLOTS.w * 0.28, y + colH - 30);
+      ctx.stroke();
+
+
+      // Bi đã chốt trong ống
       const col = slotBalls[i] || [];
       for (let j = 0; j < col.length; j++) {
         const cy = y + (SLOTS.perSlot - 1 - j) * SLOTS.cell + SLOTS.cell / 2;
-        drawBall(col[j], cx, cy);
+        // Góc cố định theo số + vị trí: bóng nằm nghiêng/ngược tự nhiên, không rung.
+        const ang = (((Number(col[j]) * 137.508) + j * 47.3 + i * 29.1) % 360) * Math.PI / 180;
+        drawBall(col[j], cx, cy, ang);
       }
 
-      ctx.beginPath();
-      ctx.moveTo(x + 5, y + colH - 24);
-      ctx.lineTo(x + SLOTS.w - 5, y + colH - 24);
-      ctx.strokeStyle = 'rgba(255,218,119,.55)';
+      // Bảng nhãn vàng đáy ống (01..05 / ..10)
+      const labelH = 24;
+      ctx.fillStyle = '#180502';
+      ctx.fillRect(x + 2, y + colH - labelH, SLOTS.w - 4, labelH - 2);
+      const lg = ctx.createLinearGradient(x, y + colH - labelH, x, y + colH);
+      lg.addColorStop(0,'#e5a932'); lg.addColorStop(1,'#8a5410');
+      ctx.strokeStyle = lg;
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y + colH - labelH);
+      ctx.lineTo(x + SLOTS.w - 2, y + colH - labelH);
       ctx.stroke();
-      ctx.fillStyle = '#ffd977';
+      ctx.fillStyle = '#ffe58f';
       ctx.font = '800 15px "Baloo 2", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pad(i + 1), cx, y + colH - 12);
+      ctx.fillText(pad(i + 1), cx, y + colH - labelH / 2 - 1);
     }
   }
 
-  // Viền miệng oval + cổ cửa thả: vẽ SAU cùng để nằm TRÊN viên bi đang chạy,
-  // tạo cảm giác bi lọt bên trong lòng ống chứ không trôi đè lên nét viền.
+  // Phễu thuỷ tinh kiểu bản v2: miệng rộng dưới ray, cổ hẹp vào ống gỗ.
+  function drawChutes() {
+    for (let i = 0; i < slotCount; i++) {
+      const x = SLOTS.x + i * (SLOTS.w + SLOTS.gap);
+      const cx = x + SLOTS.w / 2;
+      const topY = RAIL_Y + RAIL_HALF + 2;
+      const neckY = SLOT_BODY_TOP;
+      const topW = Math.min(SLOTS.w * 1.32, SLOTS.w + SLOTS.gap - 2);
+      const neckW = SLOTS.w * 0.96;
+
+      ctx.save();
+      const fg = ctx.createLinearGradient(cx - topW / 2, topY, cx + topW / 2, neckY);
+      fg.addColorStop(0, 'rgba(255,248,224,0.42)');
+      fg.addColorStop(0.45, 'rgba(255,224,150,0.16)');
+      fg.addColorStop(1, 'rgba(255,244,210,0.38)');
+      ctx.beginPath();
+      ctx.moveTo(cx - topW / 2, topY);
+      ctx.lineTo(cx + topW / 2, topY);
+      ctx.lineTo(cx + neckW / 2, neckY);
+      ctx.lineTo(cx + neckW / 2, neckY + 8);
+      ctx.lineTo(cx - neckW / 2, neckY + 8);
+      ctx.lineTo(cx - neckW / 2, neckY);
+      ctx.closePath();
+      ctx.fillStyle = fg;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,232,160,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Viền vàng miệng phễu (kiểu v2)
+      ctx.beginPath();
+      ctx.moveTo(cx - topW / 2 - 2, topY);
+      ctx.lineTo(cx + topW / 2 + 2, topY);
+      ctx.strokeStyle = '#ffeb99';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Highlight kính trong
+      ctx.beginPath();
+      ctx.moveTo(cx - topW * 0.34, topY + 3);
+      ctx.lineTo(cx - neckW * 0.32, neckY);
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Viền miệng oval + CỔ CỬA THẢ: vẽ SAU cùng để bi rơi trông như lọt vào trong ống.
   function drawSlotRims() {
     for (let i = 0; i < slotCount; i++) {
       const x = SLOTS.x + i * (SLOTS.w + SLOTS.gap);
@@ -740,16 +1107,24 @@ const Physics = (() => {
       const neckDx = rx * 0.7;
       const rimY = ovalCY - ry * Math.sqrt(1 - Math.pow(neckDx / rx, 2));
       const neckTop = RAIL_Y + RAIL_HALF;
-      ctx.strokeStyle = 'rgba(255,218,119,.6)';
-      ctx.lineWidth = 2;
+      // Cổ cửa thả (ẩn trong phễu kính) - giữ công thức rimY/neckTop để không hở khe.
+      ctx.strokeStyle = 'rgba(255,218,119,.25)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(cx - neckDx, neckTop); ctx.lineTo(cx - neckDx, rimY);
       ctx.moveTo(cx + neckDx, neckTop); ctx.lineTo(cx + neckDx, rimY);
       ctx.stroke();
+      // Viền oval miệng ống (đồng)
       ctx.beginPath();
       ctx.ellipse(cx, ovalCY, rx, ry, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255,218,119,.85)';
+      ctx.strokeStyle = 'rgba(255,220,130,.9)';
       ctx.lineWidth = 2;
+      ctx.stroke();
+      // mép trong sáng nhẹ
+      ctx.beginPath();
+      ctx.ellipse(cx, ovalCY, rx - 2, ry - 2, 0, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,245,210,.35)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
   }
@@ -761,7 +1136,15 @@ const Physics = (() => {
   }
 
   function draw() {
-    if (!ctx || !engine) return;
+    if (!ctx || !engine || !canvas) return;
+    // Phục hồi nếu canvas bị xóa (resize hiếm/browser clear) mà kích thước layout không đổi.
+    const rect = canvas.getBoundingClientRect();
+    const expectW = Math.round(rect.width * Math.min(2, window.devicePixelRatio || 1));
+    const expectH = Math.round(rect.height * Math.min(2, window.devicePixelRatio || 1));
+    if (rect.width && rect.height && (canvas.width !== expectW || canvas.height !== expectH)) {
+      resize();
+    }
+    if (!canvas.width || !canvas.height) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (offX + machineShiftX() * scale), dpr * offY);
@@ -770,13 +1153,19 @@ const Physics = (() => {
     drawCradle();
     drawFan();
 
-    const grad = ctx.createRadialGradient(CAGE.x - 40, CAGE.y - 50, 10, CAGE.x, CAGE.y, CAGE.r);
-    grad.addColorStop(0, 'rgba(255,255,255,.10)');
-    grad.addColorStop(1, 'rgba(90,15,12,.35)');
+    // Quả cầu thuỷ tinh kiểu bản v2: trong, sáng ấm.
+    const grad = ctx.createRadialGradient(CAGE.x - CAGE.r * .3, CAGE.y - CAGE.r * .35, CAGE.r * .08,
+      CAGE.x, CAGE.y, CAGE.r);
+    grad.addColorStop(0, 'rgba(255,252,235,.32)');
+    grad.addColorStop(.35, 'rgba(255,235,180,.12)');
+    grad.addColorStop(.72, 'rgba(160,90,40,.08)');
+    grad.addColorStop(1, 'rgba(70,35,15,.28)');
     ctx.beginPath();
     ctx.arc(CAGE.x, CAGE.y, CAGE.r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
+    drawGuideTube();
+    drawPocket();
 
     // Bi tĩnh trong lồng trước, viền lồng đè sau để bi nằm TRONG lồng.
     for (const ball of balls.values()) {
@@ -784,7 +1173,6 @@ const Physics = (() => {
       drawBall(Number(ball.plugin.number), ball.position.x, ball.position.y, ball.angle);
     }
     drawCageOutline();
-    drawRect(gate, rolling ? 'rgba(220,70,60,.95)' : 'rgba(120,220,140,.95)', '#fff');
 
     if (rolling && !resultSent) {
       ctx.save();
@@ -800,13 +1188,15 @@ const Physics = (() => {
     }
 
     drawSlotBodies();
-    // Viên bi đang di chuyển ở GIỮA: dưới khung ray & miệng oval, trên thân cột.
+    drawChutes();        // phễu thuỷ tinh (sau thân cột, trước bi rơi)
+    // Viên bi đang di chuyển: trên phễu, dưới khung ray & miệng oval.
     if (rollingBall) {
       const b = rollingBall.ball;
       drawBall(rollingBall.number, b.position.x, b.position.y, b.angle);
     }
-    drawTubeAndRail();   // khung ray đè lên bi -> bi trông chạy trong lòng ray
-    drawSlotRims();      // viền oval + cổ đè lên bi -> không trôi qua nét viền
+    drawTubeAndRail();   // ống/ray đè lên bi -> bi trông chạy trong lòng ống
+    drawCollar();        // miệng lồng đè lên ống
+    drawSlotRims();      // viền oval đè lên bi -> bi lọt vào trong ống
   }
 
   return {
@@ -1081,7 +1471,31 @@ function renderLeaderboard(entries) {
 /* ============================================================
    SỐ VỪA XỔ (re-trigger animation mỗi lượt)
    ============================================================ */
+let lastDrawScramble = null;
+function stopLastDrawScramble() {
+  if (lastDrawScramble) { clearInterval(lastDrawScramble); lastDrawScramble = null; }
+}
+function startLastDrawScramble(min, max) {
+  stopLastDrawScramble();
+  const a = Number.isFinite(Number(min)) ? Number(min) : 1;
+  const b = Number.isFinite(Number(max)) ? Number(max) : 90;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const wrap = $('tvLastDraw');
+  const ball = $('tvLastBall');
+  if (!ball) return;
+  ball.classList.remove('is-waiting', 'is-new');
+  if (wrap) wrap.classList.remove('is-live');
+  const tick = () => {
+    const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+    ball.textContent = pad(n);
+  };
+  tick();
+  lastDrawScramble = setInterval(tick, 70);
+}
+
 function showLastDraw(number) {
+  stopLastDrawScramble();
   const wrap = $('tvLastDraw');
   const ball = $('tvLastBall');
   if (!wrap || !ball) return;
@@ -1096,6 +1510,7 @@ function showLastDraw(number) {
 }
 
 function resetLastDraw() {
+  stopLastDrawScramble();
   const wrap = $('tvLastDraw');
   const ball = $('tvLastBall');
   if (!ball) return;
@@ -1162,6 +1577,7 @@ socket.on('qr:ready', ({ dataUrl, joinUrl }) => {
 });
 
 socket.on('draw:rolling', ({ min, max, mode, duration, gameId } = {}) => {
+  startLastDrawScramble(min || 1, max || 90);
   if (mode === 'physics') {
     Physics.startRoll(min || 1, max || 90, gameId, duration);
   }
@@ -1208,7 +1624,7 @@ socket.on('tv:rules', ({ visible }) => {
   tvRenderCache.rulesVisible = on;
   $('tvRules').classList.toggle('hidden', !on);
 });
-socket.on('draw:cancel', () => Physics.cancel());
+socket.on('draw:cancel', () => { stopLastDrawScramble(); resetLastDraw(); Physics.cancel(); });
 socket.on('game:reset', (payload) => {
   stateLoaded = false;
   tvRenderCache.physics = '';

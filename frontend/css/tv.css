@@ -7,7 +7,7 @@ body.tv-body {
   margin: 0;
   overflow: hidden;
   font-family: 'Be Vietnam Pro', 'Segoe UI', Arial, sans-serif;
-  background: #5c0a0d;
+  background: #2a1a10;
 }
 
 .tv-app {
@@ -19,10 +19,37 @@ body.tv-body {
   row-gap: 1.2vh;
   padding: 1.6vh 2.5vw 1.6vh;
   background:
-    radial-gradient(circle at 50% 42%, rgba(255, 212, 94, 0.20), transparent 46%),
-    radial-gradient(circle at 8% 12%, rgba(255,212,94,.12), transparent 25%),
-    radial-gradient(circle at 92% 88%, rgba(255,212,94,.12), transparent 25%),
-    linear-gradient(160deg, #7c0f14 0%, #a3121a 48%, #5c0a0d 100%);
+    radial-gradient(ellipse at 50% 26%, rgba(255, 224, 150, .38), transparent 52%),
+    radial-gradient(circle at 6% 8%, rgba(255, 180, 90, .16), transparent 26%),
+    radial-gradient(circle at 94% 8%, rgba(255, 180, 90, .16), transparent 26%),
+    linear-gradient(160deg, #6b4a2f 0%, #4a2f1d 46%, #2b1a10 100%);
+}
+/* Đèn lồng SVG kiểu bản mẫu: sát hai bên tiêu đề, lắc qua lại */
+.tv-lantern-wrap {
+  position: absolute;
+  top: -0.5vh;
+  width: clamp(54px, 5.5vw, 92px);
+  z-index: 3;
+  pointer-events: none;
+}
+.tv-lantern-left { left: calc(50% - min(34vw, 430px)); }
+.tv-lantern-right { right: calc(50% - min(34vw, 430px)); }
+.tv-lantern-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 10px 16px rgba(0,0,0,.55));
+  transform-origin: top center;
+}
+.lantern-sway-left {
+  animation: lanternSway 4.2s ease-in-out infinite;
+}
+.lantern-sway-right {
+  animation: lanternSway 4.7s ease-in-out infinite reverse;
+}
+@keyframes lanternSway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
 }
 .tv-app::before {
   content: "";
@@ -51,7 +78,7 @@ body.tv-body {
 
 .tv-main {
   position: relative; min-height: 0; overflow: hidden;
-  padding-inline: clamp(150px, 24vw, 340px);
+  padding-inline: clamp(72px, 12vw, 220px);
   display: flex; align-items: center; justify-content: center;
 }
 .tv-number-wrap {
@@ -156,8 +183,8 @@ body.tv-body {
 }
 
 .tv-draw-machine {
-  position: relative; width: 100%; max-width: 1000px;
-  aspect-ratio: 1000 / 560; max-height: 56vh;
+  position: relative; width: min(100%, 1320px);
+  aspect-ratio: 1100 / 560; max-height: 68vh;
   display: flex; flex-direction: column; align-items: center; isolation: isolate;
 }
 /* Lồng cầu / phễu / layer rơi cũ được thay bằng canvas vật lý Matter.js */
@@ -165,6 +192,66 @@ body.tv-body {
 .tv-physics-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
   z-index: 5; pointer-events: none;
+}
+
+/* Số vừa xổ: hộp LED kiểu bản v2, gắn sát mặt bích đồng đầu ống ngang */
+.tv-draw-machine .tv-last-draw {
+  position: absolute;
+  left: 86.2%;
+  top: -2.5%;
+  z-index: 8;
+  margin: 0;
+  pointer-events: none;
+  width: clamp(112px, 10.5vw, 160px);
+  padding: 8px 10px 10px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(51,11,5,.96), rgba(20,3,1,.98));
+  border: 2px solid #f0c85a;
+  box-shadow: 0 12px 30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,245,190,.45);
+}
+.tv-led-label {
+  display: flex; align-items: center; gap: 7px;
+  font-size: clamp(9px, .75vw, 12px); font-weight: 900; letter-spacing: .06em;
+  color: #ffd977; text-transform: uppercase; margin-bottom: 6px;
+}
+.tv-led-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #ffd452;
+  box-shadow: 0 0 8px #ffd452; animation: tvLastDot 1.2s ease-in-out infinite;
+}
+@keyframes tvLastDot { 0%,100%{opacity:.35; transform:scale(.8);} 50%{opacity:1; transform:scale(1);} }
+.tv-led-screen {
+  border-radius: 12px; background: #090201;
+  border: 1px solid rgba(255,212,100,.45);
+  box-shadow: inset 0 2px 10px rgba(0,0,0,.95);
+  padding: 6px 4px; text-align: center;
+}
+.tv-draw-machine .tv-last-ball {
+  width: auto; height: auto; border: none; background: none; box-shadow: none;
+  font-family: 'Orbitron', 'Baloo 2', monospace;
+  font-size: clamp(28px, 2.8vw, 48px); font-weight: 900; letter-spacing: .08em;
+  color: #ffe86a; line-height: 1;
+  text-shadow: 0 0 8px rgba(255,232,117,.95), 0 0 20px rgba(255,166,0,.75), 0 0 36px rgba(255,102,0,.45);
+}
+.tv-draw-machine .tv-last-ball.is-waiting { color: #c9a44a; text-shadow: 0 0 8px rgba(255,210,90,.35); }
+/* Tiền vé: căn giữa ô lõm bên phải trên đế */
+.tv-draw-machine .tv-bet {
+  position: absolute;
+  left: 53%;
+  top: 90.5%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  margin: 0;
+  padding: 0;
+  font-size: clamp(13px, 1.1vw, 22px);
+  color: #ffe7a8;
+  font-weight: 800;
+  text-shadow: 0 2px 8px rgba(0,0,0,.6);
+  white-space: nowrap;
+  pointer-events: none;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .tv-cage {
   position: relative; width: min(34vh, 32vw, 430px); aspect-ratio: 1; border-radius: 50%;
@@ -330,7 +417,7 @@ body.tv-body {
 .tv-players-panel {
   position: absolute;
   left: 2.5vw;
-  top: 18vh;
+  top: 1.6vh;
   width: clamp(220px, 24vw, 340px);
   max-height: none;
   overflow: visible;
