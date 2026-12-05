@@ -544,7 +544,15 @@ body::before {
   color: var(--ink);
   position: relative;
   overflow: hidden;
+  /* Cho phép cuộn dọc, nhường cử chỉ ngang cho thao tác vuốt đổi vé. */
+  touch-action: pan-y;
 }
+/* Thẻ vé dạng carousel: kéo ngang để chuyển vé (khi có >= 2 vé). */
+.ticket-viewport { overflow: hidden; touch-action: pan-y; }
+.ticket-track { display: flex; width: 300%; will-change: transform; }
+.ticket-track > .ticket-card { flex: 0 0 33.3333%; min-width: 0; }
+.ticket-pane { pointer-events: none; }
+.ticket-viewport.is-dragging { cursor: grabbing; }
 .ticket-card::before {
   content: "🎫 VÉ XỔ SỐ TẾT";
   display: block; text-align: center; font-weight: 900; font-size: 15px;
@@ -730,7 +738,7 @@ body::before {
 }
 .buy-row select:disabled { opacity: .6; }
 
-.ticket-tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px; }
+.ticket-tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px; touch-action: pan-y; }
 .ticket-tab {
   flex: none; padding: 8px 12px; border-radius: 9px; cursor: pointer;
   font-size: 12px; font-weight: 800; white-space: nowrap;
