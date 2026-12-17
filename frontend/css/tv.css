@@ -631,6 +631,7 @@ body.tv-body {
   border-color: var(--gold) transparent transparent transparent;
 }
 .mascot-svg { display: block; width: 100%; height: auto; }
+.mascot-img { display: block; width: 100%; height: auto; border-radius: 10px; }
 .mascot-body { transform-origin: 70px 130px; animation: mascotBreathe 2.4s ease-in-out infinite; }
 @keyframes mascotBreathe { 0%,100% { transform: scaleY(1); } 50% { transform: scaleY(1.03); } }
 .mascot-tail, .mascot-tail-side, .mascot-horns { animation: fireFlicker 0.55s ease-in-out infinite alternate; transform-origin: center; will-change: transform, opacity; }

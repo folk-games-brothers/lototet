@@ -137,10 +137,10 @@ test('admin control panel: main actions + single next-round button, 4 TV/audio t
   assert.match(host, /admin:next-round/);
   assert.match(host, /Ván hiện tại chưa đủ người Kinh/);
 
-  // Exactly 4 equal TV/audio toggles.
+  // TV/audio toggles (including bot sing loto).
   const toggles = html.slice(html.indexOf('class="toggle-grid"'), html.indexOf('Cài đặt'));
-  for (const id of ['btnRules', 'btnLeaderboard']) assert.match(toggles, new RegExp(`id="${id}"`));
-  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 2);
+  for (const id of ['btnBotSing', 'btnRules', 'btnLeaderboard']) assert.match(toggles, new RegExp(`id="${id}"`));
+  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 3);
   assert.match(css, /\.toggle-grid\s*\{[^}]*repeat\(2, 1fr\)/);
 
   // No "Phản hồi" tab: bottom-right is a plain LỊCH SỬ VÁN panel.
@@ -426,10 +426,10 @@ test('performance: physics idle pause, cheap ball sprites, throttled audio, time
   assert.match(tv, /engine\.gravity\.x = 0/);
   assert.match(tv, /engine\.gravity\.y = 1\.2/);
   assert.match(tv, /settleUntil = performance\.now\(\) \+ 2500/);
-  assert.match(tv, /if \(!isSpinning\) return;/);
+  assert.match(tv, /if \(!isSpinning && !airActive\) return;/);
   // Auto-stop trong beforeUpdate + mốc dừng ngay khi server công bố số.
   assert.match(tv, /spinEndTime = Date\.now\(\) \+ spinDuration/);
-  assert.match(tv, /if \(isSpinning && spinEndTime && Date\.now\(\) >= spinEndTime\) stopSpin\(\)/);
+  assert.match(tv, /if \(isSpinning && spinEndTime && Date\.now\(\) >= spinEndTime\) stopSpin\([^)]*\)/);
   assert.match(tv, /Physics\.stopOnResult\(\)/);
   assert.match(tv, /clearSpinTimers\(\);[\s\S]{0,400}spinEndTime = Date\.now\(\)/);
   // Giảm tốc 1s, hãm frictionAir 0.06 trong 1.5s rồi trả về 0.015.
@@ -475,28 +475,24 @@ test('performance: physics idle pause, cheap ball sprites, throttled audio, time
   assert.match(host, /renderIfChanged\('winners', sig\)/);
 });
 
-test('TV mascot Dê Lửa Đinh Mùi 2027: inline SVG, four expressions, speech and timing hooks', () => {
+test('TV mascot Dê Lửa: GIF mascot, speech bubble, and timing hooks', () => {
   const tvHtml = fs.readFileSync(path.join(frontend, 'tv.html'), 'utf8');
   const tvCss = fs.readFileSync(path.join(frontend, 'css', 'tv.css'), 'utf8');
   const mascot = fs.readFileSync(path.join(frontend, 'js', 'mascot.js'), 'utf8');
   const tv = fs.readFileSync(path.join(frontend, 'js', 'tv.js'), 'utf8');
 
-  // Vị trí & kích thước cố định góc trái dưới.
+  // Vị trí cố định góc trái dưới.
   assert.match(tvCss, /\.tv-mascot\s*\{[^}]*position:\s*fixed/);
   assert.match(tvCss, /\.tv-mascot\s*\{[^}]*bottom:\s*24px/);
   assert.match(tvCss, /\.tv-mascot\s*\{[^}]*left:\s*24px/);
   assert.match(tvCss, /\.tv-mascot\s*\{[^}]*z-index:\s*30/);
-  assert.match(tvCss, /width:\s*145px/);
 
-  // Inline SVG, phối màu lửa + kem ngà + áo Tết 2027.
+  // Mascot GIF + bubble.
   assert.match(tvHtml, /id="tvMascot"/);
   assert.match(tvHtml, /id="mascotBubble"/);
   assert.match(tvHtml, /id="mascotText"/);
-  assert.match(tvHtml, /<svg class="mascot-svg"/);
-  assert.match(tvHtml, /#FFF5E1/);
-  assert.match(tvHtml, />2027</);
-  assert.match(tvHtml, /url\(#fireGrad\)/);
-  assert.match(tvHtml, /id="fireGrad"/); // gradient tĩnh, không SVG filter động
+  assert.match(tvHtml, /id="mascotImg"/);
+  assert.match(tvHtml, /\/assets\/mascot\/delua-1\.gif/);
 
   // 4 trạng thái biểu cảm.
   for (const st of ['state-sad', 'state-normal', 'state-singing', 'state-excited']) {
@@ -878,8 +874,10 @@ test('TV cage uses real Matter.js rigid-body physics, not random number arrays',
   assert.doesNotMatch(script, /function catchBall\(/);
   assert.doesNotMatch(script, /function drawHand\(|function startHand\(/);
 
-  // The server no longer picks a random number from an array for a draw.
+  // Normal draw no longer picks a random number on server.
+  // Bot-sing mode may preselect a number so TV can play the matching loto-N clip.
   assert.doesNotMatch(server, /available\[Math\.floor\(Math\.random\(\)\s*\*\s*available\.length\)\]/);
+  assert.match(server, /botSingLoto && !manual[\s\S]*?const pickIndex = Math\.floor\(Math\.random\(\) \* available\.length\);[\s\S]*?manualNum = available\[pickIndex\];/);
   assert.match(server, /socket\.on\('draw:physics-result'/);
   // Server gửi gameId trong draw:rolling để TV trả lại, chặn kết quả của ván cũ.
   assert.match(server, /gameId: game\.id/);

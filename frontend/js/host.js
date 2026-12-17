@@ -24,6 +24,7 @@ function renderIfChanged(key, signature) {
 }
 let botEnabled = true;
 let sfxEnabled = true;
+let botSingLoto = localStorage.getItem('loto.botSingLoto') !== '0';
 const announcerStyles = window.LotoAnnouncer.styles;
 let announcerStyleIndex = 0;
 let rolling = false;
@@ -535,6 +536,8 @@ socket.on('admin:authenticated', () => {
   $('adminPassword').value = '';
   socket.emit('host:register');
   socket.emit('bot:state', { enabled: botEnabled });
+  socket.emit('botSing:state', { enabled: botSingLoto });
+  renderBotSing();
 });
 socket.on('admin:login-failed', ({ message }) => {
   $('adminLoginError').textContent = message || 'Đăng nhập thất bại.';
@@ -569,6 +572,11 @@ socket.on('host:state', (s) => {
   setBtnLabel('btnLeaderboard', state.leaderboardVisible
     ? 'Ẩn bảng xếp hạng TV'
     : 'Hiện bảng xếp hạng TV');
+  if (typeof state.botSingLoto === 'boolean') {
+    botSingLoto = state.botSingLoto;
+    localStorage.setItem('loto.botSingLoto', botSingLoto ? '1' : '0');
+    renderBotSing();
+  }
   autoCollapseConfig(); // ván đã bắt đầu -> thu gọn ô cài đặt cho thoáng
   renderAll();
 });
@@ -678,6 +686,28 @@ $('btnToggleConfig')?.addEventListener('click', () => {
   const collapsed = !$('configPanel').classList.contains('collapsed');
   setConfigCollapsed(collapsed);
 });
+function renderBotSing() {
+  const btn = $('btnBotSing');
+  if (!btn) return;
+  setBtnLabel('btnBotSing', botSingLoto ? 'Bot hát lô tô: BẬT' : 'Bot hát lô tô: TẮT');
+  btn.classList.toggle('btn-ghost', !botSingLoto);
+  btn.classList.toggle('btn-primary', botSingLoto);
+  btn.setAttribute('aria-pressed', String(botSingLoto));
+}
+$('btnBotSing')?.addEventListener('click', () => {
+  botSingLoto = !botSingLoto;
+  localStorage.setItem('loto.botSingLoto', botSingLoto ? '1' : '0');
+  renderBotSing();
+  socket.emit('botSing:state', { enabled: botSingLoto });
+});
+socket.on('botSing:state', ({ enabled } = {}) => {
+  if (typeof enabled === 'boolean') {
+    botSingLoto = enabled;
+    localStorage.setItem('loto.botSingLoto', botSingLoto ? '1' : '0');
+    renderBotSing();
+  }
+});
+
 $('btnRules').addEventListener('click', () => socket.emit('tv:rules', { visible: !state.rulesVisible }));
 // Server tự tắt luật khi bắt đầu quay -> cập nhật lại nhãn nút Admin.
 socket.on('tv:rules', ({ visible }) => {

@@ -33,6 +33,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const STATE_FILE = path.join(DATA_DIR, 'game-state.json');
 const FINANCE_FILE = path.join(DATA_DIR, 'finance.json');
+const VOICE_DATA_DIR = process.env.VOICE_DATA_DIR || path.join(__dirname, '..', '..', 'voice-data');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 /* ---------------- Tiện ích ---------------- */
@@ -78,6 +79,54 @@ function getLocalIP() {
 }
 function makeId() {
   return Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+function isAudioFile(name) {
+  return /\.(mp3|wav|m4a|ogg)$/i.test(String(name || ''));
+}
+function listVoicePool() {
+  const numbers = [];
+  const byNumber = {};
+  let singVoice = null;
+  try {
+    const entries = fs.readdirSync(VOICE_DATA_DIR, { withFileTypes: true });
+    for (const ent of entries) {
+      if (ent.isFile() && /^loto-voice1\.(mp3|wav|m4a|ogg)$/i.test(ent.name)) {
+        singVoice = `/voice-data/${encodeURIComponent(ent.name)}`;
+      }
+      if (!ent.isDirectory()) continue;
+      const m = ent.name.match(/^loto-(\d{1,2})$/i);
+      if (!m) continue;
+      const number = Number(m[1]);
+      if (!Number.isInteger(number) || number < 1 || number > 90) continue;
+      const dir = path.join(VOICE_DATA_DIR, ent.name);
+      const files = fs.readdirSync(dir).filter(isAudioFile).sort();
+      if (!files.length) continue;
+      byNumber[number] = files.map((f) => `/voice-data/${encodeURIComponent(ent.name)}/${encodeURIComponent(f)}`);
+      numbers.push(number);
+    }
+  } catch (e) { /* voice-data missing is ok */ }
+  numbers.sort((a, b) => a - b);
+  return { numbers, byNumber, singVoice };
+}
+function pickVoiceFile(number) {
+  const pool = listVoicePool();
+  const files = pool.byNumber[Number(number)] || [];
+  if (!files.length) return null;
+  return files[Math.floor(Math.random() * files.length)];
+}
+function numberToVietnamese(n) {
+  const nums = ['không','một','hai','ba','bốn','năm','sáu','bảy','tám','chín'];
+  n = Number(n);
+  if (n < 0 || n > 90 || !Number.isInteger(n)) return String(n);
+  if (n < 10) return nums[n];
+  if (n === 10) return 'mười';
+  if (n < 20) return 'mười ' + (n % 10 === 5 ? 'lăm' : nums[n % 10]);
+  const ch = Math.floor(n / 10);
+  const dv = n % 10;
+  if (dv === 0) return nums[ch] + ' mươi';
+  const dvText = dv === 1 ? 'mốt' : dv === 5 ? 'lăm' : nums[dv];
+  return nums[ch] + ' mươi ' + dvText;
 }
 /* ---------------- Tạo lưới vé 9x9 ----------------
  * - Mỗi HÀNG có 9 ô: ĐỤC 4 ô (trống) -> còn ĐÚNG 5 ô có số.
@@ -174,6 +223,8 @@ let lastLandedBall = null;
 // Admin bật Bot đọc số:server giữ nhịp tự xổ chậm lại để giọng đọc kịp phát.
 let botEnabled = true;
 let sfxEnabled = true;
+let botSingLoto = true;
+let botSpeaking = false;
 let announcerStyleIndex = 0;
 let showRules = false;
 let leaderboardVisible = false;
@@ -617,6 +668,7 @@ function emitHostState() {
     maxWinnersReached: game.maxWinnersReached,
     botEnabled: botEnabled,
     sfxEnabled: sfxEnabled,
+    botSingLoto: botSingLoto,
     announcerStyle: announcerStyleIndex,
     prize: prizePool(),
     prizePerWinner: prizePerWinner(),
@@ -697,6 +749,11 @@ function pickFreeTicket(exclude) {
 function doDraw(manualNumber, onDone, durationOverride) {
   // Bắt đầu quay số thì luật chơi phải biến mất để không che lồng cầu.
   setRulesVisible(false);
+  if (botSpeaking) {
+    io.emit('draw:error', { message: 'Bot đang nói, vui lòng đợi nói xong.' });
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
   if (game.maxWinnersReached) {
     io.emit('draw:error', { message: 'Đã đạt số người KINH tối đa của ván này.' });
     return;
@@ -737,6 +794,9 @@ function doDraw(manualNumber, onDone, durationOverride) {
   const cfg = game.config;
   const manual = manualNumber !== undefined && manualNumber !== null && manualNumber !== '';
   let manualNum = null;
+  const voicePool = listVoicePool();
+  const demoPool = (voicePool.numbers || []).filter((n) => n >= cfg.minNumber && n <= cfg.maxNumber);
+  const useDemoPool = botSingLoto && demoPool.length > 0;
   if (manual) {
     manualNum = Number(manualNumber);
     if (!Number.isInteger(manualNum) || manualNum < cfg.minNumber || manualNum > cfg.maxNumber || stateMod.hasDrawn(manualNum)) {
@@ -744,11 +804,28 @@ function doDraw(manualNumber, onDone, durationOverride) {
       return;
     }
   } else {
-    let hasAvailable = false;
-    for (let n = cfg.minNumber; n <= cfg.maxNumber; n++) {
-      if (!stateMod.hasDrawn(n)) { hasAvailable = true; break; }
+    const available = [];
+    const minN = cfg.minNumber;
+    const maxN = cfg.maxNumber;
+    for (let n = minN; n <= maxN; n++) {
+      if (stateMod.hasDrawn(n)) continue;
+      if (useDemoPool && !demoPool.includes(n)) continue;
+      available.push(n);
     }
-    if (!hasAvailable) { io.emit('draw:error', { message: 'Đã xổ hết các số!' }); return; }
+    // Nếu demo pool đã hết nhưng vẫn còn số ngoài pool, báo hết (đúng chế độ demo)
+    if (!available.length) {
+      if (useDemoPool) {
+        io.emit('draw:error', { message: 'Đã xổ hết các số trong pool demo (voice-data). Thêm file loto-N hoặc tắt Bot hát lô tô.' });
+      } else {
+        io.emit('draw:error', { message: 'Đã xổ hết các số!' });
+      }
+      return;
+    }
+    if (botSingLoto && !manual) {
+      // chọn trước số để TV phát đúng bài hát (bot-sing mode only)
+      const pickIndex = Math.floor(Math.random() * available.length);
+      manualNum = available[pickIndex];
+    }
   }
 
   // Explicit-number/manual draws stay short; normal cage draws run for at least 10s.
@@ -759,10 +836,20 @@ function doDraw(manualNumber, onDone, durationOverride) {
   });
   const snapshot = game;              // nếu đổi ván trong lúc quay thì bỏ kết quả cũ
   rolling = true;
+  const botPayload = (botSingLoto && manualNum !== null) ? {
+    enabled: true,
+    number: manualNum,
+    singUrl: voicePool.singVoice || '/voice-data/loto-voice1.mp3',
+    singCount: 1 + Math.floor(Math.random() * 3),
+    numberUrl: pickVoiceFile(manualNum),
+    numberText: numberToVietnamese(manualNum),
+    revealBeforeEndSec: 3,
+  } : null;
   io.emit('draw:rolling', {
     duration, min: cfg.minNumber, max: cfg.maxNumber,
     mode: manual ? 'manual' : 'physics', drawn: game.drawn.slice(),
     gameId: game.id, // TV trả lại gameId khi gửi draw:physics-result để chặn kết quả cũ.
+    botSing: botPayload,
   });
 
   if (manual) {
@@ -774,7 +861,8 @@ function doDraw(manualNumber, onDone, durationOverride) {
   }
 
   // Chế độ physics: TV sẽ chạy mô phỏng và gửi số bóng lọt qua sensor lên
-  pendingPhysicsDraw = { snapshot, onDone };
+  pendingPhysicsDraw = { snapshot, onDone, plannedNumber: botPayload ? manualNum : null };
+  const revealTimeoutMs = botPayload ? 180000 : 40000;
   pendingPhysicsDraw.timer = setTimeout(() => {
     if (pendingPhysicsDraw && pendingPhysicsDraw.snapshot === snapshot) {
       pendingPhysicsDraw = null;
@@ -786,7 +874,7 @@ function doDraw(manualNumber, onDone, durationOverride) {
       }
       if (typeof onDone === 'function') onDone();
     }
-  }, 40000);
+  }, revealTimeoutMs);
 }
 
 function commitDraw(num, snapshot, onDone) {
@@ -1053,7 +1141,7 @@ io.on('connection', (socket) => {
       'admin:zero-balance', 'tv:rules', 'tv:leaderboard',
       'admin:reset-achievements', 'admin:wipe-all-data',
       'admin:pay-reward', 'admin:offset-debt', 'admin:next-round',
-      'bot:state', 'announcer:style', 'sfx:state',
+      'bot:state', 'announcer:style', 'sfx:state', 'botSing:state',
     ]);
     if (privileged.has(event) && !socket.data.isAdmin) {
       socket.emit('admin:required');
@@ -1098,6 +1186,7 @@ io.on('connection', (socket) => {
       leaderboard: leaderboardVisible ? leaderboard() : [],
       participants: tvParticipants(),
       maxWinnersReached: game.maxWinnersReached,
+      botEnabled, sfxEnabled, botSingLoto,
       prize: prizePool(), prizePerWinner: prizePerWinner(),
       players: lockedPlayers().map(({ playerId, paymentStatus, debt, bet, balance, winnings, ...player }) => player),
       history: readJSON(HISTORY_FILE, []),
@@ -1127,6 +1216,17 @@ io.on('connection', (socket) => {
     sfxEnabled = !!enabled;
     io.emit('sfx:state', { enabled: sfxEnabled });
     emitHostState();
+  });
+
+  socket.on('botSing:state', ({ enabled } = {}) => {
+    botSingLoto = !!enabled;
+    io.emit('botSing:state', { enabled: botSingLoto });
+    emitHostState();
+  });
+
+  socket.on('bot:speaking', ({ speaking } = {}) => {
+    botSpeaking = !!speaking;
+    io.emit('bot:speaking', { speaking: botSpeaking });
   });
 
   // Auto-save từng ô khi rời ô / Enter. Các ô bị khóa trong ván bị từ chối.
@@ -1310,6 +1410,10 @@ stateMod.syncTicketMap();
   });
 
   socket.on('auto:start', () => {
+    if (botSpeaking) {
+      io.emit('draw:error', { message: 'Bot đang nói, vui lòng đợi nói xong.' });
+      return;
+    }
     if (game.maxWinnersReached) {
       io.emit('draw:error', { message: 'Đã đạt số người KINH tối đa của ván này.' });
       return;
@@ -1444,14 +1548,16 @@ stateMod.syncTicketMap();
     const needMore = Math.max(0, want - owned.length);
     if (needMore > 0) {
       const free = game.tickets.filter((t) => !t.owner);
-      // Kiểm tra số dư trước khi phân vé
+      // Kiểm tra số dư trước khi phân vé: tổng tiền tất cả vé đang giữ + vé mua thêm
       const account = accountFor(name);
-      const bet = needMore * (Number(game.config.betPerTicket) || 0);
-      if ((Number(account.deposited) || 0) < bet) {
-        const shortage = bet - (Number(account.deposited) || 0);
+      const betPerTicket = (Number(game.config.betPerTicket) || 0);
+      const totalTickets = owned.length + needMore;
+      const totalBet = totalTickets * betPerTicket;
+      if ((Number(account.deposited) || 0) < totalBet) {
+        const shortage = totalBet - (Number(account.deposited) || 0);
         socket.emit('wallet:summary', walletSummaryForName(name));
         socket.emit('player:rejected', {
-          message: `Không đủ số dư. Cần nạp thêm ${shortage.toLocaleString('vi-VN')}đ.`,
+          message: `Không đủ số dư để mua ${totalTickets} vé (${totalBet.toLocaleString('vi-VN')}đ). Cần nạp thêm ${shortage.toLocaleString('vi-VN')}đ.`,
           config: game.config,
         });
         return;
@@ -1869,6 +1975,16 @@ app.get('/api/tts', async (req, res) => {
     res.status(503).send('tts service unavailable');
   }
 });
+
+app.get('/api/voice-pool', (_req, res) => {
+  res.json(listVoicePool());
+});
+app.use('/voice-data', express.static(VOICE_DATA_DIR, {
+  fallthrough: false,
+  setHeaders(res) {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+  },
+}));
 
 /* ---------------- Static ---------------- */
 app.use(require('./static-handler')(path.join(__dirname, '..', '..', 'frontend')));

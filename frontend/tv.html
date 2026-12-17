@@ -157,61 +157,7 @@
       <div id="mascotBubble" class="mascot-bubble">
         <span id="mascotText">Chào mừng năm mới Đinh Mùi 2027!</span>
       </div>
-      <svg class="mascot-svg" viewBox="0 0 140 175" width="145" height="175" aria-hidden="true">
-        <defs>
-          <linearGradient id="fireGrad" x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0%" stop-color="#FF2A00"/>
-            <stop offset="50%" stop-color="#FF6B00"/>
-            <stop offset="100%" stop-color="#FFD700"/>
-          </linearGradient>
-          <filter id="fireGlow" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="2.5" result="blur"/>
-            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-          </filter>
-        </defs>
-        <g class="mascot-tail">
-          <path d="M28 120 Q18 105 22 90 Q26 100 30 95 Q32 110 28 120 Z" fill="url(#fireGrad)"/>
-        </g>
-        <!-- Chỏm đuôi bốc lửa ló ra bên hông thân áo 2027 -->
-        <g class="mascot-tail-side">
-          <path d="M98 128 Q112 120 108 108 Q104 118 100 114 Q96 124 98 128 Z" fill="url(#fireGrad)"/>
-        </g>
-        <rect x="50" y="150" width="8" height="20" rx="3" fill="#FFF5E1"/>
-        <rect x="78" y="150" width="8" height="20" rx="3" fill="#FFF5E1"/>
-        <ellipse cx="70" cy="130" rx="34" ry="30" fill="#FFF5E1" class="mascot-body"/>
-        <path d="M42 118 Q70 108 98 118 L98 150 Q70 160 42 150 Z" fill="#B81C1C" stroke="#FFD700" stroke-width="2"/>
-        <text x="70" y="140" text-anchor="middle" font-size="16" font-weight="900" fill="#FFD700">2027</text>
-        <g class="mascot-head">
-          <!-- Đôi tai vểnh ngang hai bên đầu (tách biệt với sừng lửa ở đỉnh) -->
-          <path class="mascot-ear mascot-ear-left" d="M40 74 Q26 68 30 82 Q36 86 44 80 Z" fill="#FFF5E1" stroke="#FFB3A0" stroke-width="2"/>
-          <path class="mascot-ear mascot-ear-right" d="M100 74 Q114 68 110 82 Q104 86 96 80 Z" fill="#FFF5E1" stroke="#FFB3A0" stroke-width="2"/>
-          <g class="mascot-horns">
-            <path d="M52 56 Q44 30 58 40 Q56 48 52 56" fill="url(#fireGrad)"/>
-            <path d="M88 56 Q96 30 82 40 Q84 48 88 56" fill="url(#fireGrad)"/>
-          </g>
-          <circle cx="70" cy="78" r="30" fill="#FFF5E1"/>
-          <!-- Lông mày -->
-          <g class="mascot-brows">
-            <path class="brow-left" d="M52 68 Q60 64 66 68" stroke="#3a1a08" stroke-width="2" fill="none" stroke-linecap="round"/>
-            <path class="brow-right" d="M74 68 Q80 64 88 68" stroke="#3a1a08" stroke-width="2" fill="none" stroke-linecap="round"/>
-          </g>
-          <g class="mascot-eyes">
-            <circle cx="60" cy="76" r="4" fill="#3a1a08" class="eye-left"/>
-            <circle cx="80" cy="76" r="4" fill="#3a1a08" class="eye-right"/>
-            <circle cx="61" cy="75" r="1.5" fill="#fff"/>
-            <circle cx="81" cy="75" r="1.5" fill="#fff"/>
-          </g>
-          <!-- Râu dê nhỏ dưới cằm -->
-          <g class="mascot-beard">
-            <path d="M64 96 Q66 104 70 106 Q74 104 76 96" fill="#FFF5E1" stroke="#FFD9A0" stroke-width="1.2"/>
-            <path d="M66 98 L65 105 M70 100 L70 107 M74 98 L75 105" stroke="#FFD9A0" stroke-width="1" stroke-linecap="round"/>
-          </g>
-          <g class="mascot-mouth">
-            <path class="mascot-mouth-closed" d="M62 90 Q70 94 78 90" stroke="#3a1a08" stroke-width="2" fill="none" stroke-linecap="round"/>
-            <ellipse class="mascot-mouth-open" cx="70" cy="92" rx="6" ry="4" fill="#3a1a08"/>
-          </g>
-        </g>
-      </svg>
+      <img id="mascotImg" class="mascot-img" src="/assets/mascot/delua-1.gif" alt="Dê Lửa mascot" width="170" height="170" />
     </div>
   </div>
 
@@ -219,7 +165,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/audio.js?v=14"></script>
   <script src="/js/announcer.js?v=15"></script>
-  <script src="/js/mascot.js?v=15"></script>
-  <script src="/js/tv.js?v=64"></script>
+  <script src="/js/mascot.js?v=19"></script>
+  <script src="/js/tv.js?v=80"></script>
 </body>
 </html>

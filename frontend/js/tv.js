@@ -17,6 +17,19 @@ let lastConfig = null;
 // Tránh re-render khi state không đổi (TV nhận tv:state khá thường xuyên).
 const tvRenderCache = Object.create(null);
 
+const BotSing = {
+  enabled: true,
+  speaking: false,
+  planned: null,
+  audio: null,
+  queue: [],
+  startedForGame: false,
+  lastWaitingSig: '',
+  lastWinSig: '',
+  rambleTimer: null,
+  unlocked: false,
+};
+
 /* ============================================================
    MÔ PHỎNG VẬT LÝ LỒNG CẦU (RIGID-BODY PHYSICS)
    ============================================================ */
@@ -441,8 +454,9 @@ const Physics = (() => {
   }
   // Dừng quay: ngắt gió NGAY, giảm tốc lồng cầu về 0 trong 1s,
   // tăng frictionAir lên 0.06 trong 1.5s để bi lắng xuống rồi trả về 0.015.
-  function stopSpin() {
+  function stopSpin(reason) {
     if (!isSpinning && !spinEndTime) return;
+    try { console.warn('[LOTO-DEBUG] stopSpin', reason || '', {t:Date.now(), isSpinning, rolling, resultSent, spinEndTime}); } catch(e) {}
     const now = performance.now();
     isSpinning = false;
     spinEndTime = 0;
@@ -464,16 +478,18 @@ const Physics = (() => {
     if (!physicsActive()) return;
     const now = performance.now();
     // Tự ngắt theo thời gian ngay trong vòng lặp beforeUpdate.
-    if (isSpinning && spinEndTime && Date.now() >= spinEndTime) stopSpin();
+    if (isSpinning && spinEndTime && Date.now() >= spinEndTime) stopSpin('auto-spinEndTime');
 
     if (gateOpenAt && rolling && !resultSent && !isSpinning && engine.timing.timestamp >= gateOpenAt) {
       gateOpenAt = 0;
-      captureBall();
+      if (!(BotSing && BotSing.enabled && BotSing.planned)) captureBall();
     }
 
     // Idle / đang hãm: KHÔNG có gió hay lực đẩy lên. Trọng lực (y = 1.2) tự kéo
     // 90 bi xuống đáy lồng; frictionAir 0.06 hãm đà rồi trả về 0.015.
-    if (!isSpinning) return;
+    // Ngoại lệ: airUntil còn hiệu lực (dùng cho bot mode dừng lồng nhưng giữ bóng lơ lửng).
+    const airActive = airUntil && Date.now() < airUntil;
+    if (!isSpinning && !airActive) return;
 
     for (const ball of balls.values()) {
       if (rollingBall && ball === rollingBall.ball) continue; // bi đang được đưa ra ống
@@ -511,7 +527,12 @@ const Physics = (() => {
     resultSent = true;
     rolling = false;
     airUntil = 0;
-    const ball = list[Math.floor(Math.random() * list.length)];
+    let ball = list[Math.floor(Math.random() * list.length)];
+    if (BotSing && BotSing.enabled && BotSing.planned && BotSing.planned.number != null) {
+      const wanted = Number(BotSing.planned.number);
+      const found = list.find((b) => Number(b.plugin.number) === wanted);
+      if (found) ball = found;
+    }
     const number = Number(ball.plugin.number);
     const slot = openSlotIndex();
     if (!slotBalls[slot]) slotBalls[slot] = [];
@@ -1240,17 +1261,19 @@ const Physics = (() => {
       resize();
       draw();
     },
-    startRoll(min, max, gameId, durationMs) {
+    startRoll(min, max, gameId, durationMs, botSingMode) {
       ensureEngine();
+      try { console.warn('[LOTO-DEBUG] startRoll', {t:Date.now(), min,max,gameId,durationMs, botSingMode, botEnabled:!!(BotSing&&BotSing.enabled), planned:!!(BotSing&&BotSing.planned)}); } catch(e) {}
       currentGameId = gameId || '';
       const key = `${min}:${max}`;
       if (key !== rangeKey) { rangeKey = key; clearBalls(); addBalls(min, max, []); }
       // Khớp nhịp quay với cài đặt "Thời gian quay (giây)" của Admin.
-      const rollMs = Math.max(10000, Math.min(20000, Number(durationMs) || 10000));
+      const botMode = !!botSingMode || !!(BotSing && BotSing.enabled && BotSing.planned);
+      const rollMs = botMode ? 180000 : Math.max(10000, Math.min(20000, Number(durationMs) || 10000));
       // Dọn mọi timer quay cũ trước khi bắt đầu lượt mới (tránh chồng lặp vĩnh viễn).
       clearSpinTimers();
       balls.forEach((ball) => { ball.frictionAir = 0.015; });
-      ROLL_MS = Math.max(2200, Math.min(3200, Math.round(rollMs * 0.3)));
+      ROLL_MS = Math.max(2200, Math.min(3200, Math.round(Math.min(rollMs, 20000) * 0.3)));
       spinDuration = rollMs;
       spinEndTime = Date.now() + spinDuration;
       rolling = true;
@@ -1261,12 +1284,15 @@ const Physics = (() => {
       if (Sleeping && Sleeping.set) balls.forEach((ball) => Sleeping.set(ball, false));
       airUntil = spinEndTime;
       // Safety net: vẫn dừng ngay cả khi beforeUpdate bị tạm dừng bởi tab ẩn.
-      spinTimer = setTimeout(() => { if (isSpinning) stopSpin(); }, spinDuration);
+      spinTimer = setTimeout(() => { if (isSpinning) stopSpin('spinTimer-timeout'); }, spinDuration);
       Body.setPosition(gate, { x: GATE_CLOSED.x, y: GATE_CLOSED.y });
       // Cổ ống chỉ mở sau khi chú Dê Lửa hát xong vè (hoặc fallback timeout).
       gateOpenAt = 0;
       // Đã tắt âm thanh gió quạt + banh va đập trong lồng theo yêu cầu.
-      if (window.LotoMascot && typeof window.LotoMascot.onDrawStart === 'function') {
+      if (botMode) {
+        // bot mode: giữ quay tới khi audio sequence ra lệnh reveal
+        gateOpenAt = 0;
+      } else if (window.LotoMascot && typeof window.LotoMascot.onDrawStart === 'function') {
         window.LotoMascot.onDrawStart(rollMs, () => {
           if (rolling && !resultSent) gateOpenAt = engine.timing.timestamp + 100;
         });
@@ -1279,7 +1305,28 @@ const Physics = (() => {
       }, Math.min(spinDuration * 0.7, 2600));
     },
     // Server vừa công bố số mới -> ngắt gió ngay lập tức.
-    stopOnResult() { stopSpin(); },
+    stopOnResult() { stopSpin('stopOnResult'); },
+    // Bot mode: dừng quay lồng (visual) nhưng giữ gió nhẹ để bóng chưa rớt.
+    slowSpinVisual() {
+      if (!isSpinning && !spinEndTime) return;
+      try { console.warn('[LOTO-DEBUG] slowSpinVisual', {t:Date.now()}); } catch(e) {}
+      const now = performance.now();
+      isSpinning = false;
+      spinEndTime = 0;
+      spinDecelUntil = now + 1000;
+      // giữ gió thêm một chút để bóng lơ lửng, rồi tự tắt
+      airUntil = Date.now() + 2500;
+      clearTimeout(spinTimer); spinTimer = null;
+    },
+    // Bot mode: thả bóng vào khay theo nhịp audio.
+    releaseBall() {
+      ensureEngine();
+      if (resultSent) return false;
+      try { console.warn('[LOTO-DEBUG] releaseBall', {t:Date.now(), resultSent, isSpinning, rolling}); } catch(e) {}
+      stopSpin('releaseBall');
+      captureBall();
+      return true;
+    },
     cancel() {
       clearSpinTimers();
       rolling = false;
@@ -1525,10 +1572,213 @@ function resetLastDraw() {
 }
 
 /* ============================================================
+   BOT HÁT LÔ TÔ (TV)
+   ============================================================ */
+function botSetSpeaking(speaking) {
+  BotSing.speaking = !!speaking;
+  try { socket.emit('bot:speaking', { speaking: BotSing.speaking }); } catch (e) {}
+  if (BotSing.speaking) {
+    try { LotoAudio.setDuck(true); LotoAudio.setEnabled(true); } catch (e) {}
+    try { window.LotoAnnouncer && window.LotoAnnouncer.drum && window.LotoAnnouncer.drum.duck(); } catch (e) {}
+  } else {
+    try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+    if (!BotSing.planned) {
+      try { LotoAudio.setDuck(false); } catch (e) {}
+      try { window.LotoAnnouncer && window.LotoAnnouncer.drum && window.LotoAnnouncer.drum.unduck(); } catch (e) {}
+    }
+  }
+}
+function stopBotAudio(reason = 'stopped') {
+  if (BotSing.audio) {
+    const a = BotSing.audio;
+    try { a.pause(); } catch (e) {}
+    try { a.src = ''; } catch (e) {}
+    BotSing.audio = null;
+    if (BotSing._audioFinish) {
+      const fn = BotSing._audioFinish;
+      BotSing._audioFinish = null;
+      try { fn(reason); } catch (e) {}
+    }
+  }
+}
+function playAudioUrl(url, { volume = 1, onTimeUpdate, onEnded, timeoutMs = 120000 } = {}) {
+  return new Promise((resolve) => {
+    stopBotAudio('replaced');
+    const a = new Audio(url);
+    BotSing.audio = a;
+    a.volume = Math.max(0, Math.min(1, volume));
+    let done = false;
+    let timer = null;
+    const finish = (reason) => {
+      if (done) return;
+      done = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (BotSing._audioFinish === finish) BotSing._audioFinish = null;
+      if (BotSing.audio === a) BotSing.audio = null;
+      a.ontimeupdate = null;
+      a.onended = null;
+      a.onerror = null;
+      resolve(reason);
+    };
+    BotSing._audioFinish = finish;
+    timer = setTimeout(() => finish('timeout'), Math.max(1000, timeoutMs));
+    a.ontimeupdate = () => { try { onTimeUpdate && onTimeUpdate(a); } catch (e) {} };
+    a.onended = () => { try { onEnded && onEnded(a); } catch (e) {} finish('ended'); };
+    a.onerror = () => finish('error');
+    const p = a.play();
+    if (p && typeof p.catch === 'function') p.catch(() => finish('error'));
+  });
+}
+async function playTtsText(text, mood = 'normal') {
+  if (!text) return 'empty';
+  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech(String(text), mood); } catch (e) {}
+  const url = `/api/tts?text=${encodeURIComponent(String(text))}`;
+  const r = await playAudioUrl(url, { volume: 1 });
+  return r;
+}
+async function runBotSingSequence(plan) {
+  BotSing.planned = plan;
+  try { console.warn('[LOTO-DEBUG] runBotSingSequence start', {t:Date.now(), plan}); } catch(e) {}
+  if (!plan || !plan.enabled) return;
+  // giảm tiếng quay số
+  try { LotoAudio.setDuck(true); LotoAudio.setEnabled(true); } catch (e) {}
+  const singUrl = plan.singUrl || '/voice-data/loto-voice1.mp3';
+  const singCount = Math.max(1, Math.min(3, Number(plan.singCount) || 1));
+  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech('🎶 Lô tô... lô tô...'); } catch (e) {}
+  for (let i = 0; i < singCount; i++) {
+    if (!BotSing.planned || BotSing.planned.gameId !== plan.gameId) { try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {} return; }
+    await playAudioUrl(singUrl, { volume: 1 });
+  }
+  if (!BotSing.planned || BotSing.planned.gameId !== plan.gameId) { try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {} return; }
+  const numberUrl = plan.numberUrl;
+  if (!numberUrl) {
+    // Fallback VieNeu: "Con số ... (ngưng) ... hai mươi bảy!"
+    botSetSpeaking(true);
+    try {
+      await playTtsText(`Con số.`);
+      await new Promise((r) => setTimeout(r, 450));
+      let released = false;
+      try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
+      if (!released) { try { Physics.stopOnResult(); } catch (e) {} }
+      await playTtsText(`${plan.numberText || plan.number}!`);
+    } finally {
+      botSetSpeaking(false);
+    }
+    // fallback reveal nếu animation không hoàn tất
+    setTimeout(() => {
+      try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
+    }, 3500);
+    BotSing.planned = null;
+    try { LotoAudio.setDuck(false); } catch (e) {}
+    return;
+  }
+  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech('🎶 Đang hát số...'); } catch (e) {}
+  let spinStopped = false;
+  let captured = false;
+  const stopSpinBeforeEndSec = Number(plan.stopSpinBeforeEndSec || 5);
+  const captureBeforeEndSec = Number(plan.captureBeforeEndSec || 4);
+  try { console.warn('[LOTO-DEBUG] numberSong start', {t:Date.now(), numberUrl, stopSpinBeforeEndSec, captureBeforeEndSec}); } catch(e) {}
+  await playAudioUrl(numberUrl, {
+    volume: 1,
+    onTimeUpdate: (a) => {
+      const dur = Number(a.duration);
+      const cur = Number(a.currentTime);
+      if (!Number.isFinite(dur) || dur <= 0) return;
+      const remain = dur - cur;
+      // Chặn trigger sớm do metadata duration sai (đã gặp: dừng sau 2-3s khi bài còn dài).
+      const playedEnough = cur >= Math.min(5, dur * 0.35);
+      if (!playedEnough) return;
+      if (!spinStopped && remain <= stopSpinBeforeEndSec) {
+        try { console.warn('[LOTO-DEBUG] trigger slowSpinVisual', {t:Date.now(), cur, dur, remain}); } catch(e) {}
+        spinStopped = true;
+        // Dừng quay lồng (visual) nhưng giữ gió để bóng chưa rớt xuống sớm
+        try { Physics.slowSpinVisual && Physics.slowSpinVisual(); } catch (e) {}
+      }
+      if (!captured && remain <= captureBeforeEndSec) {
+        captured = true;
+        let released = false;
+        try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
+        if (!released) {
+          try { Physics.stopOnResult(); } catch (e) {}
+          setTimeout(() => {
+            try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
+          }, 1500);
+        }
+      }
+    },
+    onEnded: () => {
+      if (!spinStopped) { try { Physics.stopOnResult(); } catch (e) {} }
+      if (!captured) {
+        captured = true;
+        let released = false;
+        try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
+        if (!released) {
+          try { Physics.stopOnResult(); } catch (e) {}
+        }
+      }
+      // fallback nếu vì lý do nào đó chưa emit kết quả
+      setTimeout(() => {
+        try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
+      }, 3500);
+    },
+  });
+  BotSing.planned = null;
+  try { LotoAudio.setDuck(false); } catch (e) {}
+  try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+}
+
+function pickRambleMessage(state) {
+  const players = (state && (state.participants || state.players)) || [];
+  const count = players.length;
+  const msgs = [];
+  if (count === 0) msgs.push({ text: 'Chán quá à! Không có ai chơi với Dê Lửa hết chơn', mood: 'sad' });
+  if (count > 0 && count < 3) msgs.push({ text: `Mới có ${count} người à. Ít quá. Rủ thêm gia đình đi mọi người ơi`, mood: 'sad' });
+  msgs.push({ text: 'Mọi người hãy nhớ xin quản trò, để nạp tiền vào chơi nhé', mood: 'normal' });
+  msgs.push({ text: 'Hãy nhớ để ý điện thoại trong lúc chơi nhé', mood: 'normal' });
+  msgs.push({ text: 'Ai kinh thì sẽ trúng lớn và bao nước mọi người nhé!', mood: 'normal' });
+  msgs.push({ text: 'Hai người cùng kinh thì chia đôi nhé! 3 thì chia 3 nhé!', mood: 'normal' });
+  // Chúc xuân vui (đã duyệt)
+  msgs.push({ text: 'Năm mới chúc mọi nhà vui như trúng lô, tiền vô như nước sông Đà, tiền ra nhỏ giọt như cà phê phin nha!', mood: 'normal' });
+  msgs.push({ text: 'Chúc ai chưa có bồ thì năm nay có đôi, ai có rồi thì thêm… thêm hạnh phúc, đừng thêm người nha!', mood: 'normal' });
+  msgs.push({ text: 'Khai xuân rút quẻ nhẹ cái: năm nay khỏe re, ngủ ngon, lộc tới tới — còn lô tô thì để Dê Lửa lo!', mood: 'normal' });
+  msgs.push({ text: 'Chúc mọi người năm mới ví dày như bánh chưng, bụng no như bánh tét, còn số đẹp thì để Dê Lửa rút!', mood: 'normal' });
+  msgs.push({ text: 'Đầu năm nói nhỏ thôi: ai Kinh sớm thì bao lì xì, ai Kinh trễ thì… bao tinh thần cho vui!', mood: 'normal' });
+  msgs.push({ text: 'Năm mới cầu gì được nấy, trừ cầu lô tô bị người khác Kinh trước — cái đó Dê Lửa không chịu trách nhiệm!', mood: 'normal' });
+  return msgs[Math.floor(Math.random() * msgs.length)];
+}
+function scheduleRamble(state) {
+  if (BotSing.rambleTimer) return; // đã có lịch, đừng reset liên tục (tv:state đến thường xuyên)
+  if (!BotSing.enabled) return;
+  const started = ((state && state.drawn) || []).length > 0;
+  if (started || BotSing.planned || BotSing.speaking) return;
+  const delay = 8000 + Math.floor(Math.random() * 3000); // 8-10s
+  BotSing.rambleTimer = setTimeout(async () => {
+    BotSing.rambleTimer = null;
+    const s = lastConfigState || {};
+    const startedNow = ((s.drawn) || []).length > 0 || !!s.maxWinnersReached;
+    if (!BotSing.enabled || BotSing.planned || BotSing.speaking || startedNow) { scheduleRamble(s); return; }
+    const msg = pickRambleMessage(s);
+    botSetSpeaking(true);
+    try {
+      await playTtsText(msg.text, msg.mood);
+    } finally {
+      botSetSpeaking(false);
+      scheduleRamble(lastConfigState || {});
+    }
+  }, delay);
+}
+function cancelRamble() {
+  if (BotSing.rambleTimer) { clearTimeout(BotSing.rambleTimer); BotSing.rambleTimer = null; }
+}
+let lastConfigState = null;
+
+/* ============================================================
    STATE / SOCKET
    ============================================================ */
 function applyState(s) {
+  lastConfigState = s || lastConfigState;
   lastConfig = s.config || lastConfig;
+  if (typeof s.botSingLoto === 'boolean') BotSing.enabled = s.botSingLoto;
   const min = s.config && s.config.minNumber;
   const max = s.config && s.config.maxNumber;
   const gameId = s.gameId || '';
@@ -1569,6 +1819,9 @@ function applyState(s) {
       showWinners(s.winners.slice(-3).reverse(), s.prizePerWinner);
     }
   }
+  const started = (s.drawn || []).length > 0 || !!s.maxWinnersReached;
+  if (BotSing.enabled && !started) scheduleRamble(s);
+  else cancelRamble();
 }
 
 socket.on('connect', () => socket.emit('tv:register'));
@@ -1580,17 +1833,34 @@ socket.on('qr:ready', ({ dataUrl, joinUrl }) => {
   if (url && joinUrl) url.textContent = joinUrl;
 });
 
-socket.on('draw:rolling', ({ min, max, mode, duration, gameId } = {}) => {
+socket.on('draw:rolling', ({ min, max, mode, duration, gameId, botSing } = {}) => {
+  cancelRamble();
   startLastDrawScramble(min || 1, max || 90);
+  if (botSing && BotSing.enabled) {
+    BotSing.planned = Object.assign({ gameId }, botSing);
+  } else {
+    BotSing.planned = null;
+  }
   if (mode === 'physics') {
     Physics.startRoll(min || 1, max || 90, gameId, duration);
   }
   // Khi bắt đầu chơi, chuyển từ nhạc Tết chờ sang beatloto.
   if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playGame();
+  if (botSing && BotSing.enabled) {
+    runBotSingSequence(Object.assign({ gameId }, botSing));
+  }
 });
 socket.on('draw:result', ({ number } = {}) => {
-  // Công bố số từ server là mốc dừng dứt khoát: tắt gió, bắt đầu hãm ngay.
-  Physics.stopOnResult();
+  const botSequenceActive = !!(BotSing.enabled && BotSing.planned);
+  // Trong bot sing sequence, sequence tự điều khiển quạt/bóng/audio.
+  if (!botSequenceActive) {
+    // Công bố số từ server là mốc dừng dứt khoát: tắt gió, bắt đầu hãm ngay.
+    Physics.stopOnResult();
+    BotSing.planned = null;
+    stopBotAudio();
+    try { LotoAudio.setDuck(false); } catch (e) {}
+    try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+  }
   // Bóng vật lý đã tự lăn qua ống vào ngăn xếp trên canvas ->
   // bật số vừa xổ với hiệu ứng ngay khoảnh khắc này.
   if (number !== undefined && number !== null) {
@@ -1603,11 +1873,47 @@ socket.on('draw:result', ({ number } = {}) => {
 socket.on('host:kinh', ({ latest, winners, prizePerWinner }) => {
   // Tiến trình Kinh: chỉ cập nhật bảng nhỏ, KHÔNG mở overlay vinh danh.
   showWinners(latest && latest.length ? latest : winners.slice(-3), prizePerWinner);
+  if (BotSing.enabled && latest && latest.length) {
+    const sig = JSON.stringify(latest.map((w) => w.name + ':' + w.row + ':' + w.position));
+    if (sig !== BotSing.lastWinSig) {
+      BotSing.lastWinSig = sig;
+      // chúc mừng sau khi nói xong việc khác
+      (async () => {
+        for (const w of latest) {
+          if (!BotSing.enabled) break;
+          // chờ nếu đang nói/hát
+          const wait = () => new Promise((r) => {
+            const t = setInterval(() => {
+              if (!BotSing.speaking && !BotSing.planned) { clearInterval(t); r(); }
+            }, 200);
+            setTimeout(() => { clearInterval(t); r(); }, 15000);
+          });
+          await wait();
+          botSetSpeaking(true);
+          try { await playTtsText(`Chúc mừng ${w.name} đã thắng lớn! Lì xì mọi người đi nào`); }
+          finally { botSetSpeaking(false); }
+        }
+      })();
+    }
+  }
 });
 socket.on('near:kinh', ({ players }) => {
   if (window.LotoMascot && typeof window.LotoMascot.onNearKinh === 'function') {
     window.LotoMascot.onNearKinh(players);
   }
+  if (!BotSing.enabled || !players || !players.length) return;
+  const started = !!(lastConfigState && (lastConfigState.drawn || []).length);
+  if (!started) return; // chỉ nói trong game
+  if (BotSing.speaking || BotSing.planned) return;
+  const p = players[players.length - 1];
+  const sig = `${p.name}|${p.row}|${p.missing}`;
+  if (sig === BotSing.lastWaitingSig) return;
+  BotSing.lastWaitingSig = sig;
+  (async () => {
+    botSetSpeaking(true);
+    try { await playTtsText(`Ủa, người chơi ${p.name} đợi 1 hàng rồi nè`); }
+    finally { botSetSpeaking(false); }
+  })();
 });
 socket.on('kinh:progress', ({ message }) => {
   if (message) showKinhBanner(message);
@@ -1628,7 +1934,11 @@ socket.on('tv:rules', ({ visible }) => {
   tvRenderCache.rulesVisible = on;
   $('tvRules').classList.toggle('hidden', !on);
 });
-socket.on('draw:cancel', () => { stopLastDrawScramble(); resetLastDraw(); Physics.cancel(); });
+socket.on('draw:cancel', () => {
+  stopLastDrawScramble(); resetLastDraw(); Physics.cancel();
+  BotSing.planned = null; stopBotAudio(); try { LotoAudio.setDuck(false); } catch (e) {}
+  try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+});
 socket.on('game:reset', (payload) => {
   stateLoaded = false;
   tvRenderCache.physics = '';
@@ -1638,6 +1948,11 @@ socket.on('game:reset', (payload) => {
   hideKinhOverlay();
   clearWinner();
   resetLastDraw();
+  BotSing.planned = null;
+  BotSing.lastWaitingSig = '';
+  BotSing.lastWinSig = '';
+  stopBotAudio();
+  try { LotoAudio.setDuck(false); } catch (e) {}
   if (window.LotoMascot && typeof window.LotoMascot.onGameReset === 'function') {
     window.LotoMascot.onGameReset();
   }
@@ -1646,6 +1961,15 @@ socket.on('game:reset', (payload) => {
   renderTvPlayers([]);
   Physics.reset(payload && payload.config && payload.config.minNumber || 1,
     payload && payload.config && payload.config.maxNumber || 90);
+  scheduleRamble(lastConfigState || { config: payload && payload.config, drawn: [] });
+});
+socket.on('botSing:state', ({ enabled } = {}) => {
+  BotSing.enabled = !!enabled;
+  if (window.LotoMascot && typeof window.LotoMascot.setBotSingMode === 'function') {
+    window.LotoMascot.setBotSingMode(BotSing.enabled);
+  }
+  if (BotSing.enabled) scheduleRamble(lastConfigState || {});
+  else { cancelRamble(); if (!BotSing.planned) stopBotAudio(); }
 });
 socket.on('game:finished', ({ winners, prizePerWinner }) => {
   if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.pause();
