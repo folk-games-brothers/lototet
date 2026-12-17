@@ -822,8 +822,9 @@ function doDraw(manualNumber, onDone, durationOverride) {
       return;
     }
     if (botSingLoto && !manual) {
-      // chọn trước số để TV phát đúng bài hát
-      manualNum = available[Math.floor(Math.random() * available.length)];
+      // chọn trước số để TV phát đúng bài hát (bot-sing mode only)
+      const pickIndex = Math.floor(Math.random() * available.length);
+      manualNum = available[pickIndex];
     }
   }
 

@@ -1842,7 +1842,7 @@ socket.on('draw:rolling', ({ min, max, mode, duration, gameId, botSing } = {}) =
     BotSing.planned = null;
   }
   if (mode === 'physics') {
-    Physics.startRoll(min || 1, max || 90, gameId, duration, !!(botSing && BotSing.enabled));
+    Physics.startRoll(min || 1, max || 90, gameId, duration);
   }
   // Khi bắt đầu chơi, chuyển từ nhạc Tết chờ sang beatloto.
   if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playGame();
