@@ -8,40 +8,46 @@ lototet/
 └── frontend/  # static HTML/CSS/JS
 ```
 
-## Run
+## Run (local)
+
+Requirements:
+- Node.js + npm
+- Python venv for VieNeu TTS (default: `~/.venvs/lototet-vieneu-mps/bin/python`)
+- Voice reference file: `voice-data/loto-voice1.mp3`
+
+Start both services in the correct order (TTS first, then backend):
 
 ```bash
-cd backend
-npm install
-npm start
+./backend/scripts/start-local.sh
 ```
+
+The script will:
+- start VieNeu TTS on `127.0.0.1:23333`
+- wait for `GET /health` to be ready
+- start backend on `http://localhost:3000` with `TTS_SERVICE_URL=http://127.0.0.1:23333`
 
 Open:
-- Host: http://localhost:3000
+- Host: http://localhost:3000/
 - TV: http://localhost:3000/tv.html
+- Player: http://localhost:3000/play.html
 
-## Run with VieNeu voice (Docker Compose)
+Stop with `Ctrl+C` (the script stops both TTS and backend).
 
-Requirements: Docker with the Compose plugin. Start both services with:
+### Manual start (debug)
 
 ```bash
-cp .env.example .env
-# Set LOTO_PUBLIC_HOST in .env to this computer's Wi-Fi/Ethernet IP.
-docker compose up --build
+# Terminal 1 (TTS)
+cd backend
+VIENEU_VOICE_REF_AUDIO=../voice-data/loto-voice1.mp3 \
+~/.venvs/lototet-vieneu-mps/bin/python -m uvicorn tts_service:app --host 127.0.0.1 --port 23333
 ```
 
-Open http://localhost:3000. VieNeu is available only to the local machine on
-port `5001` by default (override with `TTS_PORT`); change the app's host port
-with `APP_PORT`. The first start downloads the VieNeu model and can take a while.
-Model cache and game data are kept in Docker volumes.
-The app port is published on all host interfaces. For QR codes and links shared
-with phones/TVs, `LOTO_PUBLIC_HOST` must be the computer's LAN IP (not a Docker
-`172.x` bridge address); devices must be on the same Wi-Fi/LAN.
+```bash
+# Terminal 2 (backend)
+cd backend
+PORT=3000 TTS_SERVICE_URL=http://127.0.0.1:23333 node src/server.js
+```
 
-The TTS container uses the local-only `voice-data/my_voice.wav` reference and
-enrolls it once at startup as `GiongCuaToi`. `voice-data/` is Git-ignored and
-mounted read-only. Put a 3–8 second voice reference there; this machine's M4A
-was converted to an 8-second, mono, 48 kHz WAV. VieNeu/model warm-up may take a
-few minutes on first start.
-Stop both services with Ctrl+C; use `docker compose down` to stop them later.
-Persistent volumes remain.
+## Voice clips
+
+Pipeline for rendered clips: [VOICE_PIPELINE.md](VOICE_PIPELINE.md).
