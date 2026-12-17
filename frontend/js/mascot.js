@@ -35,13 +35,16 @@
     root: null,
     bubble: null,
     textEl: null,
+    img: null,
     state: 'normal',
+    speechMood: 'normal',
     queue: [],
     current: null,
     currentAudio: null,
     currentAbort: null,
     isSpeaking: false,
     botEnabled: true,
+    botSingMode: false,
     announcerStyle: 0,
     playerCount: 0,
     knownPlayers: new Set(),
@@ -52,6 +55,20 @@
     fallbackTimers: [],
   };
 
+  const GOAT_IMAGES = {
+    normal: '/assets/mascot/delua-1.gif',
+    speaking: '/assets/mascot/delua-speaking.gif',
+    sad: '/assets/mascot/delua-crying.gif',
+  };
+  function updateMascotImage() {
+    if (!mascot.img) return;
+    let src = GOAT_IMAGES.normal;
+    if (mascot.isSpeaking) {
+      src = (mascot.speechMood === 'sad') ? GOAT_IMAGES.sad : GOAT_IMAGES.speaking;
+    }
+    if (mascot.img.getAttribute('src') !== src) mascot.img.setAttribute('src', src);
+  }
+
   function $(id) { return (root.document || document).getElementById(id); }
 
   function setState(state) {
@@ -60,6 +77,7 @@
     if (!rootEl) return;
     rootEl.classList.remove('state-sad', 'state-normal', 'state-singing', 'state-excited');
     rootEl.classList.add('state-' + state);
+    updateMascotImage();
   }
 
   function setBubble(text) {
@@ -72,7 +90,9 @@
   }
 
   function lipSync(on) {
+    mascot.isSpeaking = !!on;
     if (mascot.root) mascot.root.classList.toggle('is-speaking', !!on);
+    updateMascotImage();
   }
 
   function speakNow(text, priority, onEnd, audioUrl) {
@@ -178,11 +198,13 @@
   function idleSadLoop() {
     if (mascot.emptyTimer) clearInterval(mascot.emptyTimer);
     if (mascot.fewTimer) clearInterval(mascot.fewTimer);
+    if (mascot.botSingMode) return; // bot hát lô tô mode tự quản lý lời thoại
     const lines = mascot.playerCount === 0 ? EMPTY_LINES : FEW_LINES;
     const isSadRange = mascot.playerCount === 0 || (mascot.playerCount >= 1 && mascot.playerCount <= 3);
     if (!isSadRange) return;
     setState('sad');
     const timer = setInterval(() => {
+      if (mascot.botSingMode) return;
       if (mascot.isSpeaking || mascot.queue.length) return;
       if (mascot.playerCount === 0 || (mascot.playerCount >= 1 && mascot.playerCount <= 3)) {
         enqueue(lines[Math.floor(Math.random() * lines.length)], PRIORITY.LOW, null);
@@ -211,6 +233,7 @@
     newNames.forEach((n) => mascot.knownPlayers.add(n));
     if (newNames.length) {
       setState('normal');
+      if (mascot.botSingMode) return; // bot mode tự quản lý lời thoại
       const joined = newNames.slice(0, 3).join(', ');
       const suffix = newNames.length > 3 ? ` và ${newNames.length - 3} bạn khác` : '';
       enqueue(WELCOME(joined + suffix), PRIORITY.MID, null);
@@ -220,6 +243,7 @@
   function onDrawStart(durationMs, openGate) {
     clearFallbacks();
     setState('singing');
+    if (mascot.botSingMode) { if (typeof openGate === 'function') openGate(); return; }
     if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
     const vè = SING_LINES[Math.floor(Math.random() * SING_LINES.length)];
     setBubble(vè);
@@ -241,6 +265,7 @@
 
   function onNumberRevealed(number) {
     setState('excited');
+    if (mascot.botSingMode) { setState('normal'); return; }
     const text = NUMBER(number, mascot.announcerStyle > 0);
     enqueue(text, PRIORITY.HIGH, () => { setState('normal'); });
   }
@@ -252,6 +277,7 @@
       if (mascot.nearNotified.has(key)) return;
       mascot.nearNotified.add(key);
       setState('excited');
+      if (mascot.botSingMode) { if (mascot.state === 'excited') setState('normal'); return; }
       enqueue(NEAR(p.name), PRIORITY.MID, () => { if (mascot.state === 'excited') setState('normal'); });
     });
   }
@@ -262,6 +288,7 @@
       if (mascot.kinhNotified.has(key)) return;
       mascot.kinhNotified.add(key);
       setState('excited');
+      if (mascot.botSingMode) return;
       enqueue(KINH(w.name, w.code), PRIORITY.HIGH, null);
     });
   }
@@ -291,26 +318,67 @@
     mascot.root = $('tvMascot');
     mascot.bubble = $('mascotBubble');
     mascot.textEl = $('mascotText');
+    mascot.img = $('mascotImg');
     if (!mascot.root) return;
     setState('normal');
     // Đồng bộ trạng thái Bot đọc số từ server.
     // (được cập nhật qua applyState trong tv.js)
   }
 
+  function stopCurrentSpeech() {
+    if (mascot.currentAudio) {
+      try { if (typeof mascot.currentAudio.stop === 'function') mascot.currentAudio.stop(0); else mascot.currentAudio.pause(); } catch (e) {}
+      mascot.currentAudio = null;
+    }
+    if (mascot.currentAbort) { try { mascot.currentAbort.abort(); } catch (e) {} mascot.currentAbort = null; }
+    mascot.queue = [];
+    mascot.isSpeaking = false;
+    lipSync(false);
+  }
+  function setBotSingMode(enabled) {
+    const next = !!enabled;
+    if (mascot.botSingMode === next) return;
+    mascot.botSingMode = next;
+    if (next) {
+      if (mascot.emptyTimer) { clearInterval(mascot.emptyTimer); mascot.emptyTimer = null; }
+      if (mascot.fewTimer) { clearInterval(mascot.fewTimer); mascot.fewTimer = null; }
+      stopCurrentSpeech();
+      clearFallbacks();
+      if (mascot.state === 'sad') setState('normal');
+    } else {
+      updatePlayerCount(mascot.playerCount);
+    }
+  }
+
   function applyState(s) {
     if (!s) return;
     // Bot voice is a fixed game behavior, not an admin-controlled setting.
     mascot.botEnabled = true;
+    if (typeof s.botSingLoto === 'boolean') setBotSingMode(s.botSingLoto);
     mascot.announcerStyle = Number(s.announcerStyle) || 0;
     const participants = s.participants || s.players || [];
     detectNewPlayers(participants);
     updatePlayerCount(participants.length);
   }
 
+  function showSpeech(text, mood) {
+    mascot.speechMood = mood || 'normal';
+    if (text) setBubble(text);
+    lipSync(true);
+  }
+  function endSpeech(clear) {
+    lipSync(false);
+    mascot.speechMood = 'normal';
+    if (clear) clearBubble();
+  }
+
   root.LotoMascot = {
     init, applyState, setState, enqueue,
     onDrawStart, onNumberRevealed, onNearKinh, onKinh, onGameReset,
     setBotEnabled: () => { mascot.botEnabled = true; },
+    setBotSingMode,
+    showSpeech,
+    endSpeech,
   };
 
   // Tự khởi tạo khi DOM sẵn sàng.

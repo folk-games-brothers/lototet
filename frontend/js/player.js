@@ -179,6 +179,7 @@ function applyTicketData(data) {
   renderTicketTabs();
   applyLockState();
   renderRows();
+  if (typeof refreshTicketPanes === 'function') refreshTicketPanes();
   syncWaitingFromRows();
   if (data.drawn && data.drawn.length) $('lastNumber').textContent = pad(data.drawn[data.drawn.length - 1]);
 }
@@ -321,23 +322,29 @@ function refreshTicketPanes() {
   const c = ticketCarousel;
   if (!c) return;
   c.track.querySelectorAll('.ticket-pane').forEach((pane) => pane.remove());
-  if (myTickets.length < 2) return;
+  if (myTickets.length < 2) { setTicketTrack(0, false); return; }
   const idx = Math.max(0, myTickets.findIndex((t) => t.code === activeCode));
   const n = myTickets.length;
   c.track.insertBefore(makeTicketPane(myTickets[(idx - 1 + n) % n]), c.card);
   c.track.appendChild(makeTicketPane(myTickets[(idx + 1) % n]));
+  setTicketTrack(0, false);
 }
 
 function setTicketTrack(dx, animate) {
   const c = ticketCarousel;
   if (!c) return;
   c.track.style.transition = animate ? 'transform .26s cubic-bezier(.22,.61,.36,1)' : 'none';
+  if (myTickets.length < 2) {
+    c.track.style.transform = 'translateX(0px)';
+    return;
+  }
   c.track.style.transform = `translateX(calc(${-100 / 3}% + ${dx}px))`;
 }
 
 function settleTicketDrag(dir) {
   const c = ticketCarousel;
   if (!c) return;
+  if (myTickets.length < 2) { setTicketTrack(0, false); c.dx = 0; return; }
   const target = dir === 1 ? '-66.6666%' : dir === -1 ? '0%' : '-33.3333%';
   c.track.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1)';
   c.track.style.transform = `translateX(${target})`;
@@ -346,7 +353,7 @@ function settleTicketDrag(dir) {
     c.animTimer = null;
     if (dir !== 0) { switchTicketBy(dir); refreshTicketPanes(); }
     c.track.style.transition = 'none';
-    c.track.style.transform = 'translateX(-33.3333%)';
+    setTicketTrack(0, false);
     c.dx = 0;
   }, 280);
 }
