@@ -88,11 +88,18 @@ function listVoicePool() {
   const numbers = [];
   const byNumber = {};
   let singVoice = null;
+  let singVoice2 = null;
   try {
     const entries = fs.readdirSync(VOICE_DATA_DIR, { withFileTypes: true });
     for (const ent of entries) {
-      if (ent.isFile() && /^loto-voice1\.(mp3|wav|m4a|ogg)$/i.test(ent.name)) {
+      if (ent.isFile() && /^loto-voice-maygira\.(mp3|wav|m4a|ogg)$/i.test(ent.name)) {
         singVoice = `/voice-data/${encodeURIComponent(ent.name)}`;
+      }
+      if (!singVoice && ent.isFile() && /^loto-voice1\.(mp3|wav|m4a|ogg)$/i.test(ent.name)) {
+        singVoice = `/voice-data/${encodeURIComponent(ent.name)}`;
+      }
+      if (ent.isFile() && /^loto-voice2\.(mp3|wav|m4a|ogg)$/i.test(ent.name)) {
+        singVoice2 = `/voice-data/${encodeURIComponent(ent.name)}`;
       }
       if (!ent.isDirectory()) continue;
       const m = ent.name.match(/^loto-(\d{1,2})$/i);
@@ -107,7 +114,7 @@ function listVoicePool() {
     }
   } catch (e) { /* voice-data missing is ok */ }
   numbers.sort((a, b) => a - b);
-  return { numbers, byNumber, singVoice };
+  return { numbers, byNumber, singVoice, singVoice2 };
 }
 function pickVoiceFile(number) {
   const pool = listVoicePool();
@@ -213,6 +220,8 @@ let finances = readJSON(FINANCE_FILE, {});
 // Đang trong lượt quay số (chưa chốt kết quả)
 let rolling = false;
 let pendingPhysicsDraw = null; // { snapshot, onDone, timer } - chờ bóng từ lồng cầu physics gửi lên
+let pendingAutoAfterHatNoiTiep = null; // { gameId, number } chờ TV hát hatnoitiep xong
+let pendingAutoAfterHatNoiTiepTimer = null;
 
 // Chế độ tự xổ liên tục cho đến khi có người KINH
 let autoRunning = false;
@@ -224,6 +233,11 @@ let lastLandedBall = null;
 let botEnabled = true;
 let sfxEnabled = true;
 let botSingLoto = true;
+let botSingRepeatMin = 1;
+let botSingRepeatMax = 3;
+let botSingRevealNumberBeforeEndSec = 3; // lật số trước khi hết loto-N (giây)
+let bgmLobbyEnabled = true;    // nhạc nền chờ phòng (mặc định bật)
+let bgmPlayingEnabled = false; // nhạc nền đang khi chơi (mặc định tắt)
 let botSpeaking = false;
 let announcerStyleIndex = 0;
 let showRules = false;
@@ -669,6 +683,12 @@ function emitHostState() {
     botEnabled: botEnabled,
     sfxEnabled: sfxEnabled,
     botSingLoto: botSingLoto,
+    botSingRepeatMin,
+    botSingRepeatMax,
+    botSingRevealNumberBeforeEndSec,
+    bgmLobbyEnabled,
+    bgmPlayingEnabled,
+    autoRunning,
     announcerStyle: announcerStyleIndex,
     prize: prizePool(),
     prizePerWinner: prizePerWinner(),
@@ -836,14 +856,20 @@ function doDraw(manualNumber, onDone, durationOverride) {
   });
   const snapshot = game;              // nếu đổi ván trong lúc quay thì bỏ kết quả cũ
   rolling = true;
+  const botSingRepeatMinN = Math.max(1, Math.floor(Number(botSingRepeatMin) || 1));
+  const botSingRepeatMaxN = Math.max(botSingRepeatMinN, Math.floor(Number(botSingRepeatMax) || botSingRepeatMinN));
+  const botSingCount = botSingRepeatMinN + Math.floor(Math.random() * (botSingRepeatMaxN - botSingRepeatMinN + 1));
   const botPayload = (botSingLoto && manualNum !== null) ? {
     enabled: true,
     number: manualNum,
-    singUrl: voicePool.singVoice || '/voice-data/loto-voice1.mp3',
-    singCount: 1 + Math.floor(Math.random() * 3),
+    singUrl: voicePool.singVoice || '/voice-data/loto-voice-maygira.mp3',
+    singUrl2: voicePool.singVoice2 || '/voice-data/loto-voice2.mp3',
+    singCount: botSingCount,
+    singCountMin: botSingRepeatMinN,
+    singCountMax: botSingRepeatMaxN,
     numberUrl: pickVoiceFile(manualNum),
     numberText: numberToVietnamese(manualNum),
-    revealBeforeEndSec: 3,
+    revealNumberBeforeEndSec: botSingRevealNumberBeforeEndSec,
   } : null;
   io.emit('draw:rolling', {
     duration, min: cfg.minNumber, max: cfg.maxNumber,
@@ -1187,6 +1213,10 @@ io.on('connection', (socket) => {
       participants: tvParticipants(),
       maxWinnersReached: game.maxWinnersReached,
       botEnabled, sfxEnabled, botSingLoto,
+      botSingRepeatMin, botSingRepeatMax,
+      botSingRevealNumberBeforeEndSec,
+      bgmLobbyEnabled, bgmPlayingEnabled,
+      autoRunning,
       prize: prizePool(), prizePerWinner: prizePerWinner(),
       players: lockedPlayers().map(({ playerId, paymentStatus, debt, bet, balance, winnings, ...player }) => player),
       history: readJSON(HISTORY_FILE, []),
@@ -1200,6 +1230,9 @@ io.on('connection', (socket) => {
   socket.on('tv:leaderboard', ({ visible } = {}) => {
     leaderboardVisible = Boolean(visible);
     emitHostState();
+  });
+  socket.on('tv:reload', () => {
+    io.to('tvs').emit('tv:reload');
   });
 
   // Cập nhật giá trực tiếp trước khi phát vé; sau khi phát vé phải dùng
@@ -1221,6 +1254,33 @@ io.on('connection', (socket) => {
   socket.on('botSing:state', ({ enabled } = {}) => {
     botSingLoto = !!enabled;
     io.emit('botSing:state', { enabled: botSingLoto });
+    emitHostState();
+  });
+  socket.on('botSing:repeat', ({ min, max, revealNumberBeforeEndSec } = {}) => {
+    if (min !== undefined) {
+      const n = Math.floor(Number(min));
+      if (Number.isFinite(n)) botSingRepeatMin = Math.max(1, n);
+    }
+    if (max !== undefined) {
+      const n = Math.floor(Number(max));
+      if (Number.isFinite(n)) botSingRepeatMax = Math.max(1, n);
+    }
+    if (botSingRepeatMax < botSingRepeatMin) botSingRepeatMax = botSingRepeatMin;
+    if (revealNumberBeforeEndSec !== undefined) {
+      const n = Number(revealNumberBeforeEndSec);
+      if (Number.isFinite(n)) botSingRevealNumberBeforeEndSec = Math.max(0, Math.min(30, Math.round(n * 10) / 10));
+    }
+    io.emit('botSing:repeat', { min: botSingRepeatMin, max: botSingRepeatMax, revealNumberBeforeEndSec: botSingRevealNumberBeforeEndSec });
+    emitHostState();
+  });
+  socket.on('bgm:lobby', ({ enabled } = {}) => {
+    bgmLobbyEnabled = !!enabled;
+    io.emit('bgm:lobby', { enabled: bgmLobbyEnabled });
+    emitHostState();
+  });
+  socket.on('bgm:playing', ({ enabled } = {}) => {
+    bgmPlayingEnabled = !!enabled;
+    io.emit('bgm:playing', { enabled: bgmPlayingEnabled });
     emitHostState();
   });
 
@@ -1405,8 +1465,28 @@ stateMod.syncTicketMap();
     if (autoAwaitingLanding
       && autoAwaitingLanding.number === landedNumber
       && autoAwaitingLanding.gameId === gameId) {
-      scheduleNextAutoDraw();
+      if (botSingLoto && autoRunning) {
+        pendingAutoAfterHatNoiTiep = { gameId, number: landedNumber };
+        clearTimeout(pendingAutoAfterHatNoiTiepTimer);
+        pendingAutoAfterHatNoiTiepTimer = setTimeout(() => {
+          if (pendingAutoAfterHatNoiTiep && pendingAutoAfterHatNoiTiep.gameId === gameId) {
+            pendingAutoAfterHatNoiTiep = null;
+            scheduleNextAutoDraw();
+          }
+        }, 30000);
+        // TV sẽ phát hatnoitiep rồi báo xong; fallback timeout ở trên.
+      } else {
+        scheduleNextAutoDraw();
+      }
     }
+  });
+
+  socket.on('botSing:hatnoitiep-done', ({ gameId } = {}) => {
+    if (!pendingAutoAfterHatNoiTiep) return;
+    if (gameId && pendingAutoAfterHatNoiTiep.gameId !== gameId) return;
+    clearTimeout(pendingAutoAfterHatNoiTiepTimer);
+    pendingAutoAfterHatNoiTiep = null;
+    scheduleNextAutoDraw();
   });
 
   socket.on('auto:start', () => {

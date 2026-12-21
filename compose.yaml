@@ -13,6 +13,7 @@ services:
       - "${APP_PORT:-3000}:3000"
     volumes:
       - app-data:/app/data
+      - ./voice-data:/voice-data:ro
     depends_on:
       vieneu:
         condition: service_healthy
@@ -26,11 +27,13 @@ services:
     environment:
       HF_HOME: /models/huggingface
       VIENEU_HOME: /voices
-      VIENEU_VOICE_REF_AUDIO: /voice-data/my_voice.wav
+      # Giống start-local.sh: mặc định dùng giọng maygira
+      VIENEU_VOICE_REF_AUDIO: /voice-data/${VIENEU_VOICE_REF_AUDIO_FILE:-loto-voice-maygira.mp3}
     expose:
       - "5001"
     ports:
-      - "127.0.0.1:${TTS_PORT:-5001}:5001"
+      # Map ra host 23333 để giống script local (TTS_SERVICE_URL host-side nếu cần debug)
+      - "127.0.0.1:${TTS_PORT:-23333}:5001"
     volumes:
       - vieneu-models:/models
       - "${VIENEU_HOME:-${HOME}/.vieneu}:/voices"

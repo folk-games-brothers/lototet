@@ -211,16 +211,21 @@ body::before {
 .main-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .main-actions .btn-primary { grid-column: auto; font-size: 18px; padding: 16px 10px; }
 .main-actions .btn-ghost { font-size: 15px; padding: 16px 10px; }
-.toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.toggle-grid .btn { font-size: 12px; padding: 12px 6px; flex-direction: column; gap: 6px; min-height: 76px; }
+.toggle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.toggle-grid .btn { font-size: 12px; padding: 12px 6px; flex-direction: column; gap: 6px; min-height: 76px; height: 100%; grid-column: auto; }
+.toggle-grid .btn-primary { grid-column: auto; box-shadow: 0 4px 0 #a8760b, 0 8px 14px rgba(0,0,0,.25); }
 .manage-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .manage-grid .btn { font-size: 13px; padding: 14px 8px; }
 @media (max-width: 980px) {
-  .toggle-grid { grid-template-columns: repeat(2, 1fr); }
+  .toggle-grid { grid-template-columns: repeat(3, 1fr); }
   .main-actions { grid-template-columns: 1fr; }
   .manage-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 520px) { .toggle-grid { grid-template-columns: 1fr; } }
+@media (max-width: 520px) {
+  .toggle-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .toggle-grid .btn { font-size: 10px; padding: 8px 2px; min-height: 58px; gap: 4px; }
+  .toggle-grid .btn .icon { width: 16px; height: 16px; }
+}
 
 /* Nút dạng text/outline nhỏ */
 .btn-text {

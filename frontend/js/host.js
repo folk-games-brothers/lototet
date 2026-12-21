@@ -25,6 +25,8 @@ function renderIfChanged(key, signature) {
 let botEnabled = true;
 let sfxEnabled = true;
 let botSingLoto = localStorage.getItem('loto.botSingLoto') !== '0';
+let bgmLobbyEnabled = true;
+let bgmPlayingEnabled = false;
 const announcerStyles = window.LotoAnnouncer.styles;
 let announcerStyleIndex = 0;
 let rolling = false;
@@ -56,8 +58,6 @@ const CONFIG_INPUTS = {
   maxTicketsPerPlayer: 'cfgMaxPerPlayer',
   betPerTicket: 'cfgBet',
   maxWinners: 'cfgMaxWinners',
-  rollSeconds: 'cfgRoll',
-  autoRollSeconds: 'cfgAutoRoll',
 };
 
 // Ván bắt đầu khi đã xổ ít nhất 1 số hoặc đã có người chốt vé.
@@ -120,45 +120,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
-/* ---------------------- Âm thanh (Web Audio, không cần file) ---------------------- */
-let audioCtx;
-function beep(type) {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const now = audioCtx.currentTime;
-    if (type === 'tick') {
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.connect(g); g.connect(audioCtx.destination);
-      o.type = 'triangle';
-      o.frequency.value = 1100;
-      g.gain.setValueAtTime(0.025, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-      o.start(now); o.stop(now + 0.04);
-    } else if (type === 'kinh') {
-      [0, 0.14, 0.28].forEach((d, i) => {
-        const o = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        o.connect(g); g.connect(audioCtx.destination);
-        o.type = 'square';
-        o.frequency.value = [523, 659, 784][i];
-        g.gain.setValueAtTime(0.12, now + d);
-        g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.12);
-        o.start(now + d); o.stop(now + d + 0.13);
-      });
-    } else {
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.connect(g); g.connect(audioCtx.destination);
-      o.type = 'sine';
-      o.frequency.setValueAtTime(880, now);
-      o.frequency.exponentialRampToValueAtTime(440, now + 0.15);
-      g.gain.setValueAtTime(0.09, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      o.start(now); o.stop(now + 0.23);
-    }
-  } catch (e) { /* trình duyệt có thể chặn audio */ }
-}
+/* ---------------------- Âm thanh (đã tắt trên admin console) ---------------------- */
+function beep() { /* admin console: no audio */ }
 
 /* ---------------------- Render ---------------------- */
 /* ---------------- Trạng thái quay (hình ảnh do TV preview render) ---------------- */
@@ -252,21 +215,7 @@ function escapeHtml(s) {
 }
 
 /* ---------------- Bot đọc số ---------------- */
-function speakText(text) {
-  if (!botEnabled) return;
-  fetch('/api/tts?text=' + encodeURIComponent(text))
-    .then((response) => {
-      if (!response.ok) throw new Error('VieNeu HTTP ' + response.status);
-      return response.blob();
-    })
-    .then((blob) => {
-      const audio = new Audio(URL.createObjectURL(blob));
-      audio.onended = () => URL.revokeObjectURL(audio.src);
-      audio.onerror = () => URL.revokeObjectURL(audio.src);
-      return audio.play();
-    })
-    .catch((error) => console.error('[VieNeu] Không phát được giọng đã cấu hình:', error));
-}
+function speakText() { /* admin console: no audio */ }
 function setBot(enabled) {
   botEnabled = !!enabled;
   // Server giữ nhịp tự xổ >= 2.5s để giọng đọc kịp phát.
@@ -559,8 +508,8 @@ socket.on('host:state', (s) => {
   if (state.config) {
     $('cfgMaxPlayers').value = state.config.maxPlayers;
     $('cfgMaxPerPlayer').value = state.config.maxTicketsPerPlayer || 3;
-    $('cfgRoll').value = state.config.rollSeconds || 4.5;
-    $('cfgAutoRoll').value = state.config.autoRollSeconds || 9;
+    if ($('cfgRoll')) $('cfgRoll').value = state.config.rollSeconds || 4.5;
+    if ($('cfgAutoRoll')) $('cfgAutoRoll').value = state.config.autoRollSeconds || 9;
     $('cfgBet').value = state.config.betPerTicket;
     $('cfgMaxWinners').value = state.config.maxWinners || 0;
   }
@@ -577,6 +526,11 @@ socket.on('host:state', (s) => {
     localStorage.setItem('loto.botSingLoto', botSingLoto ? '1' : '0');
     renderBotSing();
   }
+  if (state.botSingRepeatMin !== undefined && $('botSingRepeatMin')) $('botSingRepeatMin').value = String(state.botSingRepeatMin);
+  if (state.botSingRepeatMax !== undefined && $('botSingRepeatMax')) $('botSingRepeatMax').value = String(state.botSingRepeatMax);
+  if (state.botSingRevealNumberBeforeEndSec !== undefined && $('botSingRevealNumberSec')) $('botSingRevealNumberSec').value = String(state.botSingRevealNumberBeforeEndSec);
+  if (typeof state.bgmLobbyEnabled === 'boolean') { bgmLobbyEnabled = state.bgmLobbyEnabled; renderBgmButtons(); }
+  if (typeof state.bgmPlayingEnabled === 'boolean') { bgmPlayingEnabled = state.bgmPlayingEnabled; renderBgmButtons(); }
   autoCollapseConfig(); // ván đã bắt đầu -> thu gọn ô cài đặt cho thoáng
   renderAll();
 });
@@ -694,10 +648,27 @@ function renderBotSing() {
   btn.classList.toggle('btn-primary', botSingLoto);
   btn.setAttribute('aria-pressed', String(botSingLoto));
 }
+function renderBgmButtons() {
+  const lobby = $('btnBgmLobby');
+  if (lobby) {
+    setBtnLabel('btnBgmLobby', bgmLobbyEnabled ? 'Nhạc nền (trước chơi): BẬT' : 'Nhạc nền (trước chơi): TẮT');
+    lobby.classList.toggle('btn-ghost', !bgmLobbyEnabled);
+    lobby.classList.toggle('btn-primary', bgmLobbyEnabled);
+    lobby.setAttribute('aria-pressed', String(bgmLobbyEnabled));
+  }
+  const playing = $('btnBgmPlaying');
+  if (playing) {
+    setBtnLabel('btnBgmPlaying', bgmPlayingEnabled ? 'Nhạc nền (đang chơi): BẬT' : 'Nhạc nền (đang chơi): TẮT');
+    playing.classList.toggle('btn-ghost', !bgmPlayingEnabled);
+    playing.classList.toggle('btn-primary', bgmPlayingEnabled);
+    playing.setAttribute('aria-pressed', String(bgmPlayingEnabled));
+  }
+}
 $('btnBotSing')?.addEventListener('click', () => {
   botSingLoto = !botSingLoto;
   localStorage.setItem('loto.botSingLoto', botSingLoto ? '1' : '0');
   renderBotSing();
+  renderBgmButtons();
   socket.emit('botSing:state', { enabled: botSingLoto });
 });
 socket.on('botSing:state', ({ enabled } = {}) => {
@@ -707,6 +678,42 @@ socket.on('botSing:state', ({ enabled } = {}) => {
     renderBotSing();
   }
 });
+function emitBotSingRepeat() {
+  const min = Math.max(1, Math.floor(Number($('botSingRepeatMin')?.value) || 1));
+  let max = Math.max(1, Math.floor(Number($('botSingRepeatMax')?.value) || min));
+  if (max < min) max = min;
+  const revealNumberBeforeEndSec = Math.max(0, Number($('botSingRevealNumberSec')?.value ?? 3));
+  if ($('botSingRepeatMin')) $('botSingRepeatMin').value = String(min);
+  if ($('botSingRepeatMax')) $('botSingRepeatMax').value = String(max);
+  if ($('botSingRevealNumberSec')) $('botSingRevealNumberSec').value = String(revealNumberBeforeEndSec);
+  socket.emit('botSing:repeat', { min, max, revealNumberBeforeEndSec });
+}
+$('botSingRepeatMin')?.addEventListener('change', emitBotSingRepeat);
+$('botSingRepeatMax')?.addEventListener('change', emitBotSingRepeat);
+$('botSingRevealNumberSec')?.addEventListener('change', emitBotSingRepeat);
+$('btnSyncBotSingTiming')?.addEventListener('click', () => {
+  emitBotSingRepeat();
+  socket.emit('tv:reload');
+  toast('Đã đồng bộ cấu hình và làm mới TV.');
+});
+socket.on('botSing:repeat', ({ min, max, revealNumberBeforeEndSec } = {}) => {
+  if (min !== undefined && $('botSingRepeatMin')) $('botSingRepeatMin').value = String(min);
+  if (max !== undefined && $('botSingRepeatMax')) $('botSingRepeatMax').value = String(max);
+  if (revealNumberBeforeEndSec !== undefined && $('botSingRevealNumberSec')) $('botSingRevealNumberSec').value = String(revealNumberBeforeEndSec);
+});
+
+$('btnBgmLobby')?.addEventListener('click', () => {
+  bgmLobbyEnabled = !bgmLobbyEnabled;
+  renderBgmButtons();
+  socket.emit('bgm:lobby', { enabled: bgmLobbyEnabled });
+});
+$('btnBgmPlaying')?.addEventListener('click', () => {
+  bgmPlayingEnabled = !bgmPlayingEnabled;
+  renderBgmButtons();
+  socket.emit('bgm:playing', { enabled: bgmPlayingEnabled });
+});
+socket.on('bgm:lobby', ({ enabled } = {}) => { if (typeof enabled === 'boolean') { bgmLobbyEnabled = enabled; renderBgmButtons(); } });
+socket.on('bgm:playing', ({ enabled } = {}) => { if (typeof enabled === 'boolean') { bgmPlayingEnabled = enabled; renderBgmButtons(); } });
 
 $('btnRules').addEventListener('click', () => socket.emit('tv:rules', { visible: !state.rulesVisible }));
 // Server tự tắt luật khi bắt đầu quay -> cập nhật lại nhãn nút Admin.
