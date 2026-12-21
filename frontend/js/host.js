@@ -508,8 +508,6 @@ socket.on('host:state', (s) => {
   if (state.config) {
     $('cfgMaxPlayers').value = state.config.maxPlayers;
     $('cfgMaxPerPlayer').value = state.config.maxTicketsPerPlayer || 3;
-    if ($('cfgRoll')) $('cfgRoll').value = state.config.rollSeconds || 4.5;
-    if ($('cfgAutoRoll')) $('cfgAutoRoll').value = state.config.autoRollSeconds || 9;
     $('cfgBet').value = state.config.betPerTicket;
     $('cfgMaxWinners').value = state.config.maxWinners || 0;
   }
