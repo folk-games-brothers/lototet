@@ -8,7 +8,7 @@ PORT="${PORT:-3000}"
 TTS_HOST="${TTS_HOST:-127.0.0.1}"
 TTS_PORT="${TTS_PORT:-23333}"
 TTS_SERVICE_URL="${TTS_SERVICE_URL:-http://${TTS_HOST}:${TTS_PORT}}"
-VIENEU_VOICE_REF_AUDIO="${VIENEU_VOICE_REF_AUDIO:-$ROOT_DIR/voice-data/loto-voice1.mp3}"
+VIENEU_VOICE_REF_AUDIO="${VIENEU_VOICE_REF_AUDIO:-$ROOT_DIR/voice-data/loto-voice-maygira.mp3}"
 PYTHON_BIN="${PYTHON_BIN:-$HOME/.venvs/lototet-vieneu-mps/bin/python}"
 
 if [[ ! -x "$PYTHON_BIN" ]]; then

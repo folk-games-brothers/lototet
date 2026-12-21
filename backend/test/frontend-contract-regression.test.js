@@ -119,7 +119,7 @@ test('admin player list is a compact accordion with search, filters and internal
   assert.match(css, /\.player-accordion\.is-open \.player-chevron\s*\{\s*transform:\s*rotate\(90deg\)/);
 });
 
-test('admin control panel: main actions + single next-round button, 4 TV/audio toggles, compact kick and collapsible config', () => {
+test('admin control panel: main actions + single next-round button, TV/audio toggles, compact kick and collapsible config', () => {
   const html = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8');
   const host = fs.readFileSync(path.join(frontend, 'js', 'host.js'), 'utf8');
   const css = fs.readFileSync(path.join(frontend, 'css', 'style.css'), 'utf8');
@@ -137,11 +137,11 @@ test('admin control panel: main actions + single next-round button, 4 TV/audio t
   assert.match(host, /admin:next-round/);
   assert.match(host, /Ván hiện tại chưa đủ người Kinh/);
 
-  // TV/audio toggles (including bot sing loto).
+  // TV/audio toggles (bot sing + lobby BGM + playing BGM + rules + leaderboard).
   const toggles = html.slice(html.indexOf('class="toggle-grid"'), html.indexOf('Cài đặt'));
-  for (const id of ['btnBotSing', 'btnRules', 'btnLeaderboard']) assert.match(toggles, new RegExp(`id="${id}"`));
-  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 3);
-  assert.match(css, /\.toggle-grid\s*\{[^}]*repeat\(2, 1fr\)/);
+  for (const id of ['btnBotSing', 'btnBgmLobby', 'btnBgmPlaying', 'btnRules', 'btnLeaderboard']) assert.match(toggles, new RegExp(`id="${id}"`));
+  assert.equal((toggles.match(/class="btn btn-ghost toggle-btn"/g) || []).length, 5);
+  assert.match(css, /\.toggle-grid\s*\{[^}]*repeat\(3, 1fr\)/);
 
   // No "Phản hồi" tab: bottom-right is a plain LỊCH SỬ VÁN panel.
   assert.doesNotMatch(html, /Phản hồi/);
@@ -586,7 +586,7 @@ test('TV sound effects: Web Audio engine, four stages, stage hooks, autoplay unl
   assert.doesNotMatch(tv, /LotoAudio\.stopAll\(\)/);
   assert.match(tv, /spinDuration = rollMs/);
   assert.match(tv, /!isSpinning && engine\.timing\.timestamp >= gateOpenAt/);
-  assert.match(tv, /socket\.emit\('draw:physics-result', \{ number: rollingBall\.number/);
+  assert.match(tv, /socket\.emit\('draw:physics-result', \{ number: (landedNumber|landedInfo\.number)/);
   // Bot voice starts only after fan/clack fade-out completes.
   assert.match(host, /setTimeout\(\(\) => speakText\(announcement\.text, announcement\), 180\)/);
 });
@@ -602,8 +602,9 @@ test('round settings: two ticket fields, real defaults, auto-save, in-round lock
   assert.match(html, /id="cfgMaxPlayers"[^>]*value="200"/);
   assert.match(html, /Tối đa vé mỗi người/);
   assert.match(html, /id="cfgMaxPerPlayer"[^>]*value="3"/);
-  assert.match(html, /id="cfgRoll"[^>]*min="10"[^>]*value="10"/);
-  assert.match(html, /id="cfgAutoRoll"[^>]*value="9"/);
+  // Roll/auto timing is server-managed (not exposed in admin console).
+  assert.doesNotMatch(html, /id="cfgRoll"/);
+  assert.doesNotMatch(html, /id="cfgAutoRoll"/);
   assert.match(html, /id="cfgBet"[^>]*value="5000"/);
   assert.match(html, /id="cfgMaxWinners"[^>]*value="2"/);
   assert.match(server, /maxTicketsPerPlayer: 3/);
@@ -758,7 +759,7 @@ test('TV hides empty winner banner, uses BINGO, removes footer stats, and shows 
   assert.match(script, /Đợi \$\{p\.waitingRows\} hàng/);
   assert.doesNotMatch(script, /Còn \$\{p\.minRemaining/);
   assert.match(css, /@keyframes tvDonutSpin/);
-  assert.match(css, /\.tv-near-bingo[^}]*font-size:\s*1\.2em/);
+  assert.match(css, /\.tv-near-bingo[^}]*font-size:\s*1\.15em/);
 });
 
 test('TV cage uses real Matter.js rigid-body physics, not random number arrays', () => {
