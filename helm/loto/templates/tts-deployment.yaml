@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "loto.fullname" . }}-tts
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tts
+spec:
+  replicas: {{ .Values.tts.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "loto.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: tts
+  template:
+    metadata:
+      labels:
+        {{- include "loto.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: tts
+    spec:
+      containers:
+        - name: tts
+          image: "{{ .Values.tts.image.repository }}:{{ .Values.tts.image.tag }}"
+          imagePullPolicy: {{ .Values.tts.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.tts.service.port }}
+              protocol: TCP
+          env:
+            {{- range $k, $v := .Values.tts.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.tts.probes.path }}
+              port: http
+            failureThreshold: {{ .Values.tts.probes.startup.failureThreshold }}
+            periodSeconds: {{ .Values.tts.probes.startup.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.tts.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.tts.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.tts.probes.readiness.periodSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.tts.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.tts.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.tts.probes.liveness.periodSeconds }}
+          resources:
+            {{- toYaml .Values.tts.resources | nindent 12 }}
+          volumeMounts:
+            - name: tts-cache
+              mountPath: {{ .Values.persistence.ttsCache.mountPath }}
+            - name: tts-models
+              mountPath: {{ .Values.persistence.ttsModels.mountPath }}
+            - name: tts-voices
+              mountPath: {{ .Values.persistence.ttsVoices.mountPath }}
+            {{- if .Values.voiceData.enabled }}
+            - name: voice-data
+              mountPath: {{ .Values.voiceData.mountPath }}
+              readOnly: {{ .Values.voiceData.readOnly }}
+            {{- end }}
+      volumes:
+        - name: tts-cache
+          {{- if .Values.persistence.ttsCache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "loto.fullname" . }}-tts-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tts-models
+          {{- if .Values.persistence.ttsModels.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "loto.fullname" . }}-tts-models
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tts-voices
+          {{- if .Values.persistence.ttsVoices.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "loto.fullname" . }}-tts-voices
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.voiceData.enabled }}
+        - name: voice-data
+          hostPath:
+            path: {{ .Values.voiceData.hostPath }}
+            type: Directory
+        {{- end }}

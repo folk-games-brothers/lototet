@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: tts
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tts
+spec:
+  type: {{ .Values.tts.service.type }}
+  selector:
+    {{- include "loto.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: tts
+  ports:
+    - name: http
+      port: {{ .Values.tts.service.port }}
+      targetPort: http
+      protocol: TCP

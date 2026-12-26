@@ -58,4 +58,4 @@ done
 
 echo "[start-local] Starting backend on port ${PORT} (TTS_SERVICE_URL=${TTS_SERVICE_URL})..."
 cd "$BACKEND_DIR"
-PORT="$PORT" TTS_SERVICE_URL="$TTS_SERVICE_URL" node src/server.js
+PORT="$PORT" TTS_SERVICE_URL="$TTS_SERVICE_URL" node --experimental-sqlite src/server.js

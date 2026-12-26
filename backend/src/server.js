@@ -23,6 +23,79 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+/* ---------------- Metrics (Prometheus text) ---------------- */
+const metrics = {
+  startedAt: Date.now(),
+  httpRequestsTotal: new Map(), // key: method|path|status
+  httpRequestDurationMsSum: 0,
+  httpRequestDurationCount: 0,
+  httpErrorsTotal: 0,
+  socketConnectionsCurrent: 0,
+  socketConnectionsTotal: 0,
+  gameDrawTotal: 0,
+  ttsProxyRequestsTotal: 0,
+  ttsProxyErrorsTotal: 0,
+};
+function metricsKey(method, routePath, status) {
+  return `${method}|${routePath}|${status}`;
+}
+app.use((req, res, next) => {
+  const start = process.hrtime.bigint();
+  res.on('finish', () => {
+    const durMs = Number(process.hrtime.bigint() - start) / 1e6;
+    metrics.httpRequestDurationMsSum += durMs;
+    metrics.httpRequestDurationCount += 1;
+    const routePath = (req.route && req.route.path) ? String(req.route.path) : (req.path || 'unknown');
+    const key = metricsKey(req.method || 'GET', routePath, res.statusCode || 0);
+    metrics.httpRequestsTotal.set(key, (metrics.httpRequestsTotal.get(key) || 0) + 1);
+    if ((res.statusCode || 0) >= 500) metrics.httpErrorsTotal += 1;
+  });
+  next();
+});
+
+app.get('/metrics', (_req, res) => {
+  const uptimeSec = (Date.now() - metrics.startedAt) / 1000;
+  const lines = [];
+  lines.push('# HELP loto_up App is up');
+  lines.push('# TYPE loto_up gauge');
+  lines.push('loto_up 1');
+  lines.push('# HELP process_uptime_seconds Process uptime in seconds');
+  lines.push('# TYPE process_uptime_seconds gauge');
+  lines.push(`process_uptime_seconds ${uptimeSec.toFixed(3)}`);
+  lines.push('# HELP loto_http_requests_total Total HTTP requests');
+  lines.push('# TYPE loto_http_requests_total counter');
+  for (const [k, v] of metrics.httpRequestsTotal.entries()) {
+    const [method, pathLabel, status] = k.split('|');
+    lines.push(`loto_http_requests_total{method="${method}",path="${pathLabel}",status="${status}"} ${v}`);
+  }
+  lines.push('# HELP loto_http_request_duration_ms_sum Total HTTP request duration ms');
+  lines.push('# TYPE loto_http_request_duration_ms_sum counter');
+  lines.push(`loto_http_request_duration_ms_sum ${metrics.httpRequestDurationMsSum.toFixed(3)}`);
+  lines.push('# HELP loto_http_request_duration_ms_count Total HTTP request count');
+  lines.push('# TYPE loto_http_request_duration_ms_count counter');
+  lines.push(`loto_http_request_duration_ms_count ${metrics.httpRequestDurationCount}`);
+  lines.push('# HELP loto_http_errors_total Total HTTP 5xx responses');
+  lines.push('# TYPE loto_http_errors_total counter');
+  lines.push(`loto_http_errors_total ${metrics.httpErrorsTotal}`);
+  lines.push('# HELP loto_socket_connections_current Current socket connections');
+  lines.push('# TYPE loto_socket_connections_current gauge');
+  lines.push(`loto_socket_connections_current ${metrics.socketConnectionsCurrent}`);
+  lines.push('# HELP loto_socket_connections_total Total socket connections');
+  lines.push('# TYPE loto_socket_connections_total counter');
+  lines.push(`loto_socket_connections_total ${metrics.socketConnectionsTotal}`);
+  lines.push('# HELP loto_game_draw_total Total draw actions');
+  lines.push('# TYPE loto_game_draw_total counter');
+  lines.push(`loto_game_draw_total ${metrics.gameDrawTotal}`);
+  lines.push('# HELP loto_tts_proxy_requests_total Total TTS proxy requests');
+  lines.push('# TYPE loto_tts_proxy_requests_total counter');
+  lines.push(`loto_tts_proxy_requests_total ${metrics.ttsProxyRequestsTotal}`);
+  lines.push('# HELP loto_tts_proxy_errors_total Total TTS proxy errors');
+  lines.push('# TYPE loto_tts_proxy_errors_total counter');
+  lines.push(`loto_tts_proxy_errors_total ${metrics.ttsProxyErrorsTotal}`);
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+  res.send(lines.join('\n') + '\n');
+});
+
 const PORT = process.env.PORT || 3000;
 // Replace this derived value before any public deployment.
 const ADMIN_PASSWORD_SALT = process.env.ADMIN_PASSWORD_SALT || 'loto-tet-admin-v1';
@@ -30,11 +103,16 @@ const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH ||
   'eda684c6fce2ec211dac0118fa995de83dfc91a3579e8e98ecab750c07b5707e';
 const ADMIN_LOGIN_FAILURES = new Map();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'loto.db');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const STATE_FILE = path.join(DATA_DIR, 'game-state.json');
 const FINANCE_FILE = path.join(DATA_DIR, 'finance.json');
 const VOICE_DATA_DIR = process.env.VOICE_DATA_DIR || path.join(__dirname, '..', '..', 'voice-data');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const { SqliteStore } = require('./db/sqlite-store');
+const store = new SqliteStore({ dataDir: DATA_DIR, dbPath: DB_PATH });
+store.open();
 
 /* ---------------- Tiện ích ---------------- */
 function readJSON(file, fallback) {
@@ -198,7 +276,7 @@ function freshGame(config) {
   return g;
 }
 
-let game = readJSON(STATE_FILE, null);
+let game = store.loadGameState();
 if (!game || !game.config || !Array.isArray(game.drawn) || !Array.isArray(game.tickets)) {
   game = freshGame();
 }
@@ -208,7 +286,7 @@ if (!Array.isArray(game.topWinners)) game.topWinners = [];
 if (!game.payments || typeof game.payments !== 'object') game.payments = {};
 if (typeof game.maxWinnersReached !== 'boolean') game.maxWinnersReached = false;
 if (typeof game.settled !== 'boolean') game.settled = false;
-let finances = readJSON(FINANCE_FILE, {});
+let finances = store.loadFinances();
 
 // Đang trong lượt quay số (chưa chốt kết quả)
 let rolling = false;
@@ -255,7 +333,7 @@ function uniquePlayerName(base, ignorePlayerId) {
 function financeKey(name) {
   return String(name || '').trim().toLocaleLowerCase('vi');
 }
-function saveFinances() { writeJSON(FINANCE_FILE, finances); }
+function saveFinances() { store.saveFinances(finances); }
 function positiveMoney(value) {
   const amount = Math.floor(Number(value));
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
@@ -396,13 +474,11 @@ function emitHostStateThrottled(minGapMs = 450) {
   emitHostState();
 }
 function appendHistory() {
-  const history = readJSON(HISTORY_FILE, []);
-  history.unshift({
+  store.pushHistory({
     id: game.id, startedAt: game.startedAt, endedAt: Date.now(),
     config: game.config, drawn: game.drawn, winners: game.winners,
     players: lockedPlayers().length, issued: game.tickets.filter((t) => t.owner).length,
-  });
-  writeJSON(HISTORY_FILE, history.slice(0, 50));
+  }, 50);
 }
 function lockedPlayers() {
   const map = new Map();
@@ -673,7 +749,7 @@ function emitHostState() {
     prize: prizePool(),
     prizePerWinner: prizePerWinner(),
     players: adminPlayers(),
-    history: readJSON(HISTORY_FILE, []),
+    history: store.loadHistory(50),
   };
   io.to('admins').emit('host:state', state);
   const publicState = Object.assign({}, state, {
@@ -1128,6 +1204,9 @@ function scheduleNextAutoDraw() {
 
 /* ---------------- Socket ---------------- */
 io.on('connection', (socket) => {
+  metrics.socketConnectionsCurrent += 1;
+  metrics.socketConnectionsTotal += 1;
+  socket.on('disconnect', () => { metrics.socketConnectionsCurrent = Math.max(0, metrics.socketConnectionsCurrent - 1); });
   // realtime.js quản lý client + sync:full khi mới kết nối.
   try { require('./realtime').addClient(socket); } catch (e) {}
   socket.emit('tv:state', { config: game.config });
@@ -1189,7 +1268,7 @@ io.on('connection', (socket) => {
       botEnabled, sfxEnabled, botSingLoto,
       prize: prizePool(), prizePerWinner: prizePerWinner(),
       players: lockedPlayers().map(({ playerId, paymentStatus, debt, bet, balance, winnings, ...player }) => player),
-      history: readJSON(HISTORY_FILE, []),
+      history: store.loadHistory(50),
     });
     sendQR(socket.id);
   });
@@ -1927,7 +2006,7 @@ stateMod.syncTicketMap();
     finances = {};
     saveFinances();
     persistState();
-    writeJSON(HISTORY_FILE, []);
+    store.clearHistory();
     emitHostState();
     io.emit('game:reset', { config: game.config });
     io.emit('admin:data-wiped');
@@ -1959,19 +2038,26 @@ stateMod.syncTicketMap();
   });
 });
 
+/* ---------------- Health ---------------- */
+app.get('/health', (_req, res) => {
+  res.status(200).json({ ok: true, service: 'lototet-app' });
+});
+
 /* ---------------- Dynamic TTS proxy (VieNeu) ---------------- */
 app.get('/api/tts', async (req, res) => {
+  metrics.ttsProxyRequestsTotal += 1;
   const text = String(req.query.text || '').trim();
   if (!text) return res.status(400).send('missing text');
   const base = process.env.TTS_SERVICE_URL || 'http://127.0.0.1:5000';
   try {
     const upstream = await fetch(`${base}/tts?text=${encodeURIComponent(text)}`);
-    if (!upstream.ok) return res.status(502).send('tts service error');
+    if (!upstream.ok) { metrics.ttsProxyErrorsTotal += 1; return res.status(502).send('tts service error'); }
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Cache-Control', 'no-store');
     res.send(buf);
   } catch (e) {
+    metrics.ttsProxyErrorsTotal += 1;
     res.status(503).send('tts service unavailable');
   }
 });
@@ -2005,7 +2091,7 @@ app.get('/api/state', (req, res) => {
     showRules,
     leaderboard: leaderboardVisible ? leaderboard() : [],
     prize: prizePool(), prizePerWinner: prizePerWinner(),
-    history: readJSON(HISTORY_FILE, []),
+    history: store.loadHistory(50),
   });
 });
 

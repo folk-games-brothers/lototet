@@ -10,4 +10,4 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY backend/ ./
 COPY frontend/ /app/frontend/
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "--experimental-sqlite", "server.js"]
