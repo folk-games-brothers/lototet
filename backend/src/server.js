@@ -438,8 +438,8 @@ function assignWaitingPlayers() {
 
 function persistState() {
   game.waitingPlayers = waitingPlayers;
-  // File state có thể lên vài MB khi chạy 1000 bot: ghi compact để giảm I/O.
-  writeJSON(STATE_FILE, game, false);
+  // Ghi state gọn (compact JSON) vào SQLite để khôi phục khi server restart.
+  store.saveGameState(game);
 }
 // Ghi state theo kiểu debounce cho đường join đông người, tránh 500 lần writeFileSync.
 let persistStateTimer = null;
