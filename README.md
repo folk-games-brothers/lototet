@@ -20,6 +20,14 @@ Open:
 - Host: http://localhost:3000
 - TV: http://localhost:3000/tv.html
 
+## Documentation
+
+- [Docs index (start here)](./docs/README.md)
+- [Optimization plan](./docs/OPTIMIZATION_README.md)
+- [Implementation checklist](./docs/IMPLEMENTATION_CHECKLIST.md)
+- [Testing](./TESTING.md)
+- [Voice pipeline](./VOICE_PIPELINE.md)
+
 ## Run with VieNeu voice (Docker Compose)
 
 Requirements: Docker with the Compose plugin. Start both services with:
