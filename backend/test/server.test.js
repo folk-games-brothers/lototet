@@ -71,7 +71,7 @@ describe('Loto Tet socket integration', () => {
     const port = await freePort();
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loto-tet-test-'));
     baseUrl = `http://127.0.0.1:${port}`;
-    child = spawn(process.execPath, ['server.js'], {
+    child = spawn(process.execPath, ['--experimental-sqlite', 'server.js'], {
       cwd: __dirname + '/..',
       env: {
         ...process.env,
@@ -289,7 +289,11 @@ describe('Loto Tet socket integration', () => {
       playerId: 'test-player-2', name: 'Mai', ticketCount: 1,
     });
     assert.match((await waiting).message, /hàng chờ/i);
-    const persistedQueue = JSON.parse(fs.readFileSync(path.join(dataDir, 'game-state.json'), 'utf8'));
+    const { DatabaseSync } = require('node:sqlite');
+    const db0 = new DatabaseSync(path.join(dataDir, 'loto.db'));
+    const row0 = db0.prepare("SELECT payload_json FROM app_documents WHERE doc_key='game_state'").get();
+    db0.close();
+    const persistedQueue = row0 ? JSON.parse(row0.payload_json) : { waitingPlayers: [] };
     assert.equal(persistedQueue.waitingPlayers.length, 1);
 
     const settled = event(admin, 'host:state', (value) => value.leaderboard?.[0]?.winnings === 20000);
@@ -297,7 +301,11 @@ describe('Loto Tet socket integration', () => {
     await settled;
     admin.emit('game:finish');
     await delay(50);
-    const ledger = JSON.parse(fs.readFileSync(path.join(dataDir, 'finance.json'), 'utf8'));
+    const db = new DatabaseSync(path.join(dataDir, 'loto.db'));
+    const rows = db.prepare('SELECT account_key, payload_json FROM finance_accounts').all();
+    db.close();
+    const ledger = {};
+    for (const row of rows) ledger[row.account_key] = JSON.parse(row.payload_json);
     logTestIO(t, {
       input: { action: 'game:finish', winners: ledger.lan ? 1 : 0, winner: 'Lan' },
       output: { winnings: ledger.lan.winnings, totalWon: ledger.lan.totalWon,

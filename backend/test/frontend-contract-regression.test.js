@@ -369,7 +369,7 @@ test('business audit: rounded prize, locked settings bypass, locked-only Kinh an
   assert.doesNotMatch(kickAll, /finances = \{\}/);
   const wipe = server.slice(server.indexOf("socket.on('admin:wipe-all-data'"));
   assert.match(wipe.slice(0, 700), /finances = \{\}/);
-  assert.match(wipe.slice(0, 700), /writeJSON\(HISTORY_FILE, \[\]\)/);
+  assert.match(wipe.slice(0, 700), /store\.clearHistory\(\)/);
 });
 
 test('TV rules overlay: fixed four-section text, Admin sync and auto-close on draw', () => {
@@ -711,7 +711,7 @@ test('winnings reward is separate from totalWon; leaderboard filters by totalWon
   assert.match(server, /socket\.on\('admin:reset-achievements'/);
   assert.match(server, /account\.totalWon = 0/);
   assert.match(server, /socket\.on\('admin:wipe-all-data'/);
-  assert.match(server, /writeJSON\(HISTORY_FILE, \[\]\)/);
+  assert.match(server, /store\.clearHistory\(\)/);
   assert.match(host, /KHÔNG THỂ/); // strong warning on wipe
 });
 
