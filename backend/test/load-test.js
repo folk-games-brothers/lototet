@@ -284,9 +284,21 @@ function hr(title) { console.log(`\n── ${title} ${'─'.repeat(Math.max(0, 5
   // Kiểm tra nhất quán cuối ván (chờ debounce persist ghi xong).
   await new Promise((resolve) => setTimeout(resolve, 600));
   const state = await (await fetch(`${url}/api/state`)).json();
-  const stateFile = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'game-state.json');
+  const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   let tickets = [];
-  try { tickets = JSON.parse(fs.readFileSync(stateFile, 'utf8')).tickets || []; } catch {}
+  const dbPath = path.join(dataDir, 'loto.db');
+  const stateFile = path.join(dataDir, 'game-state.json');
+  if (fs.existsSync(dbPath)) {
+    try {
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(dbPath);
+      const row = db.prepare("SELECT payload_json FROM app_documents WHERE doc_key='game_state'").get();
+      db.close();
+      if (row) tickets = JSON.parse(row.payload_json).tickets || [];
+    } catch {}
+  } else {
+    try { tickets = JSON.parse(fs.readFileSync(stateFile, 'utf8')).tickets || []; } catch {}
+  }
   const lockedTickets = tickets.filter((t) => t.locked && t.owner);
   const codes = lockedTickets.map((t) => t.code);
   const duplicateCodes = codes.length - new Set(codes).size;

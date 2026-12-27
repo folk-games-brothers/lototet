@@ -38,7 +38,7 @@ async function main() {
   const url = `http://127.0.0.1:${port}`;
   const salt = 'loto-ci-load-smoke-salt';
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loto-ci-load-smoke-'));
-  const serverProcess = spawn(process.execPath, ['server.js'], {
+  const serverProcess = spawn(process.execPath, ['--experimental-sqlite', 'server.js'], {
     cwd: path.resolve(__dirname, '..'),
     env: {
       ...process.env,
@@ -54,6 +54,7 @@ async function main() {
   try {
     await waitForServer(url, serverProcess);
     loadProcess = spawn(process.execPath, [
+      '--experimental-sqlite',
       path.join(__dirname, 'load-test.js'),
       '--players', String(requested),
       '--url', url,
