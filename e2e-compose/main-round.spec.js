@@ -284,10 +284,16 @@ test('main Admin, Player and TV settle a full automatic BotSing round', async ({
         process.env.LOTO_E2E_ADMIN_PASSWORD);
       await admin.getByRole('button', { name: 'Đăng nhập' }).click();
       await expect(admin.locator('.app')).toBeVisible();
+      // The app is shown on login before the first host:state is rendered.
+      // Wait for that snapshot so it cannot overwrite the edit before blur.
+      await admin.waitForFunction(() => Number.isInteger(state.config.maxTicketsPerPlayer));
       if (initial.config.maxTicketsPerPlayer !== 4) {
-        await admin.locator('#cfgMaxPerPlayer').fill('4');
-        await admin.locator('#cfgMaxPerPlayer').press('Enter');
-        await expect.poll(async () => (await appJson(request, '/api/state')).config.maxTicketsPerPlayer).toBe(4);
+        const limit = admin.locator('#cfgMaxPerPlayer');
+        await limit.click();
+        await limit.fill('4');
+        await limit.press('Tab');
+        await expect.poll(async () => (await appJson(request, '/api/state')).config.maxTicketsPerPlayer,
+          { timeout: 15_000 }).toBe(4);
       }
       await expect(admin.locator('#btnBotSing')).toHaveAttribute('aria-pressed', 'true');
       await observeTvMedia(tv);

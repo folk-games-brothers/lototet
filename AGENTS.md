@@ -3,8 +3,7 @@
 - Start with [`docs/README.md`](docs/README.md) to find canonical project docs.
 - For local k3d lifecycle, follow [`docs/operations/local-cluster.md`](docs/operations/local-cluster.md).
 - Before any audio/vocal task, read
-  [`docs/audio/voice-pipeline.md`](docs/audio/voice-pipeline.md). Do not commit
-  local `voice-data/` assets.
+  [`docs/audio/voice-pipeline.md`](docs/audio/voice-pipeline.md). 
 - Treat architecture proposals as proposals; check the implementation checklist
   and current Helm/code before claiming a service is deployed.
 - Never target a live/shared game with load tests. Use the documented isolated

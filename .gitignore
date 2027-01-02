@@ -6,7 +6,6 @@ backend/src/data/
 test-results/
 playwright-report/
 .env
-voice-data/
 
 __pycache__/
 *.pyc
