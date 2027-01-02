@@ -1,56 +1,102 @@
 name: CI-E2E
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Nightly master'
+      || github.event_name == 'workflow_dispatch' && format('Dispatch {0}', inputs.target_branch || 'master')
+      || format('E2E status for PR #{0}', github.event.pull_request.number) }}
 
 on:
+  schedule:
+    # Saturday 05:00 Asia/Ho_Chi_Minh = Friday 22:00 UTC.
+    - cron: '0 22 * * 5'
   # Metadata only on PR events. Never check out or run PR code with checks: write.
   pull_request_target:
     branches: [master]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
-      pull_request_number:
-        description: Open PR number in this repository (run this workflow from master)
-        type: number
+      target_branch:
+        description: 'Target Branch (select master as the workflow ref above)'
+        type: string
         required: true
+        default: master
 
 permissions: {}
 
 concurrency:
-  group: ci-e2e-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pull_request_number }}
+  group: ci-e2e-${{ github.event_name == 'pull_request_target' && 'pr-status' || 'run' }}-${{ github.event.pull_request.head.ref || inputs.target_branch || 'master' }}
   cancel-in-progress: false
 
 jobs:
   register-check:
-    name: Register the optional PR check
+    name: Resolve test revision and optional PR check
     if: |
       (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+      ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') &&
+       github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       checks: write
+      contents: read
       pull-requests: read
     concurrency:
-      group: ci-e2e-publish-${{ github.event.pull_request.number || inputs.pull_request_number }}
+      group: ci-e2e-publish-${{ github.event.pull_request.head.ref || inputs.target_branch || 'master' }}
       cancel-in-progress: false
     outputs:
       head_sha: ${{ steps.check.outputs.head_sha }}
       check_id: ${{ steps.check.outputs.check_id }}
     steps:
-      - name: Create or reuse the Full Stack check on the PR head
+      - name: Pin the test commit and resolve any matching PR
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request_number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Expected an open PR number.' >&2; exit 1; }
           api="repos/$GITHUB_REPOSITORY"
-          pr=$(gh api "$api/pulls/$PR_NUMBER")
-          sha=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" '
-            select(.state == "open" and .base.ref == $base and .head.repo.full_name == $repo) | .head.sha
-          ' <<<"$pr")
-          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo 'Expected an open same-repository PR targeting the default branch.' >&2; exit 1; }
+          branch="${TARGET_BRANCH:-$DEFAULT_BRANCH}"
+          sha=''
+          case "$GITHUB_EVENT_NAME" in
+            pull_request_target)
+              [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid PR number.' >&2; exit 1; }
+              pr=$(gh api "$api/pulls/$PR_NUMBER")
+              sha=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" '
+                select(.state == "open" and .base.ref == $base and .head.repo.full_name == $repo) | .head.sha
+              ' <<<"$pr")
+              [[ -n "$sha" ]] || { echo 'PR is no longer eligible for the optional check.'; exit 0; }
+              ;;
+            schedule)
+              branch="$DEFAULT_BRANCH"
+              sha="$GITHUB_SHA"
+              PR_NUMBER=''
+              ;;
+            workflow_dispatch)
+              git check-ref-format "refs/heads/$branch" || { echo 'Target Branch must be a valid branch name.' >&2; exit 1; }
+              encoded=$(jq -nr --arg branch "$branch" '$branch | @uri')
+              sha=$(gh api "$api/branches/$encoded" | jq -r --arg branch "$branch" 'select(.name == $branch) | .commit.sha')
+              PR_NUMBER=''
+              if [[ "$branch" != "$DEFAULT_BRANCH" ]]; then
+                PR_NUMBER=$(gh api --method GET "$api/pulls" \
+                  -f state=open -f base="$DEFAULT_BRANCH" -f head="$GITHUB_REPOSITORY_OWNER:$branch" |
+                  jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" --arg sha "$sha" '
+                    [.[] | select(.head.repo.full_name == $repo and .head.ref == $branch and .head.sha == $sha)]
+                    | first | .number // empty
+                  ')
+              fi
+              ;;
+            *) echo 'Unsupported CI-E2E trigger.' >&2; exit 1 ;;
+          esac
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo 'Could not resolve the target branch to a commit.' >&2; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" != pull_request_target ]]; then
+            printf 'head_sha=%s\n' "$sha" >>"$GITHUB_OUTPUT"
+            printf 'Testing %s at %s\n' "$branch" "$sha"
+            if [[ -z "$PR_NUMBER" ]]; then
+              echo 'No PR check to update. Results will be available in GitHub Actions only.'
+              exit 0
+            fi
+          fi
 
           name='E2E - Full Stack'
           key="loto-full-e2e:$sha"
@@ -66,7 +112,7 @@ jobs:
               jq -n --arg name "$name" --arg sha "$sha" --arg key "$key" --arg completed "$completed" '{
                 name: $name, head_sha: $sha, external_id: $key, status: "completed", conclusion: "skipped",
                 completed_at: $completed,
-                output: {title: "Not run", summary: "Optional. Dispatch CI-E2E from master with this PR number to run both rounds."}
+                output: {title: "Not run", summary: "Optional. Dispatch CI-E2E from master and enter the head branch of this PR as Target Branch."}
               }' | gh api --method POST "$api/check-runs" --input - --jq .id
             fi
             exit 0
@@ -87,11 +133,11 @@ jobs:
             gh api --method PATCH "$api/check-runs/$id" --input - <<<"$payload" >/dev/null
           fi
           [[ "$id" =~ ^[1-9][0-9]*$ ]]
-          printf 'head_sha=%s\ncheck_id=%s\n' "$sha" "$id" >>"$GITHUB_OUTPUT"
+          printf 'check_id=%s\n' "$id" >>"$GITHUB_OUTPUT"
 
   real-compose-e2e:
     name: Run Full Stack on Ubuntu
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     needs: register-check
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -165,7 +211,7 @@ jobs:
     permissions:
       checks: write
     concurrency:
-      group: ci-e2e-publish-${{ inputs.pull_request_number }}
+      group: ci-e2e-publish-${{ inputs.target_branch || 'master' }}
       cancel-in-progress: false
     steps:
       - name: Update the existing check

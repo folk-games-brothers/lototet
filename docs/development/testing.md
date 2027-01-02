@@ -151,18 +151,24 @@ and failure logs, then removes only its own containers, networks, and
 volumes. Playwright audio checks prove browser playback, not speaker quality.
 
 [`CI-E2E`](../../.github/workflows/ci-e2e-tests.yml) runs the full stack
-manually only. For same-repository PRs, it publishes one optional
+weekly on `master` at **05:00 Saturday in Asia/Ho_Chi_Minh** (22:00 Friday
+UTC) with the run name **Nightly master**. Manual runs are named
+**Dispatch \<target-branch\>**. Non-PR runs report in GitHub Actions only.
+For same-repository PRs targeting `master`, the workflow publishes one optional
 **E2E - Full Stack** check per PR head commit. The check is **Skipped**
-until dispatched and is updated in place with the result and a link to
-the run. A new commit starts with a new check; a result from an older
+until manually run for that branch and is updated in place with the result and a
+link to the run. A new commit starts with a new check; a result from an older
 commit does not overwrite it. The check is not required for merging.
 Frontend regression and Load Smoke remain separate workflows;
 the browser quick suite is still available locally with `npm run test:e2e`.
 
 After this workflow is on `master`, choose **Actions → CI-E2E → Run workflow**,
-select **`master`**, and enter the number of an open PR in this repository.
+select **`master`** in GitHub's workflow branch selector, and enter
+**Target Branch** (defaults to `master`). The target must exist in this
+repository; a branch does not need an open PR. If the resolved commit is
+the head of an open PR to `master`, the manual run updates its optional check.
 The reporting jobs run trusted workflow code without checking out the PR.
-The Ubuntu test job checks out the exact PR head with read-only permissions
+The Ubuntu test job checks out the resolved commit with read-only permissions
 and uses its authorized `voice-data/` directly, not GitHub Raw URLs.
 Missing required media fails the preflight before building or starting services.
 GitHub shows runner setup, project preparation, topology/build checks,
