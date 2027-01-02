@@ -24,9 +24,11 @@ function verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents }
   const playing = playback.filter(event => event.path === greeting);
   const ended = mediaEvents.filter(event => event.path === greeting && event.stage === 'ended');
   for (const [index, group] of [[1, 2], [3, 4, 5]].entries()) {
+    assert.ok(Number.isInteger(plays[index]?.clipId), `greeting group ${group.join(',')} is missing a playback ID`);
     for (const [phase, event] of [['requested', plays[index]], ['playing', playing[index]], ['ended', ended[index]]]) {
       assert.deepEqual(groupOf(event), group, `greeting group ${group.join(',')} must be recorded as ${phase}`);
       assert.equal(event.run, id, `greeting group ${group.join(',')} ${phase} must belong to the owned run`);
+      assert.equal(event.clipId, plays[index].clipId, `greeting group ${group.join(',')} ${phase} must match the same playback`);
     }
     assert.ok(plays[index].bubbleHidden && !plays[index].mouthSpeaking, 'the mascot must be idle before VieNeu plays');
     assert.ok(!playing[index].bubbleHidden && playing[index].mouthSpeaking, 'the mascot must speak with VieNeu playback');
@@ -36,8 +38,38 @@ function verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents }
       [200, 206].includes(response.status) && /^audio\/wav\b/i.test(response.type)),
       'the owned Console must serve genuine greeting WAV media to Chromium');
   }
-  assert.ok(playing[0].at <= ended[0].at && ended[0].at <= playing[1].at && playing[1].at <= ended[1].at,
+  assert.ok(playing[0].ms <= ended[0].ms && ended[0].ms <= playing[1].ms && playing[1].ms <= ended[1].ms,
     'both greetings must complete in order without overlapping browser playback');
+}
+
+function verifyComposeHandoff({ draw, numberClip, continuations, media }) {
+  function observed(stage, clip, label) {
+    assert.ok(Number.isInteger(clip?.clipId), `draw ${draw}: missing playback ID for ${label}`);
+    const event = media.find(entry => entry.clipId === clip.clipId && entry.stage === stage);
+    const failed = media.find(entry => entry.clipId === clip.clipId && entry.stage === 'error');
+    assert.ok(Number.isFinite(event?.ms), `draw ${draw}: ${label} has no native ${stage} event` +
+      (failed ? ` (media error ${failed.code ?? 'unknown'})` : ''));
+    return event;
+  }
+
+  assert.ok(continuations.length, `draw ${draw}: no continuation playback was observed`);
+  const numberEnd = observed('ended', numberClip, 'number recording');
+  let previous = numberEnd;
+  let request;
+  for (const [index, clip] of continuations.entries()) {
+    const label = `continuation ${index + 1}`;
+    const play = observed('play', clip, label);
+    const end = observed('ended', clip, label);
+    const gap = play.ms - previous.ms;
+    assert.ok(gap >= 0, `draw ${draw}: ${label} overlaps the preceding audio (${gap.toFixed(1)}ms)`);
+    if (index === 0) {
+      assert.ok(gap < 500, `draw ${draw}: first continuation requested after ${gap.toFixed(1)}ms (must be <500ms)`);
+      request = play;
+    }
+    assert.ok(play.ms <= clip.ms && clip.ms <= end.ms, `draw ${draw}: ${label} native playback is out of order`);
+    previous = end;
+  }
+  return { request, end: previous };
 }
 
 function verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals, preRolls, finish, maygira }) {
@@ -92,7 +124,8 @@ function verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals,
     assert.ok(plans[index].hasNumberClip && clip?.run === id, `draw ${draw} must play its real run-scoped number recording`);
     assert.ok(clip.hiddenLanding && clip.lastBall === '?', `draw ${draw} must hide the landed ball during number playback`);
 
-    const songPaths = voice.filter(event => event.caption?.includes('Hát nối tiếp')).map(event => event.path);
+    const continuations = voice.filter(event => event.caption?.includes('Hát nối tiếp'));
+    const songPaths = continuations.map(event => event.path);
     if (draw === numbers.length) {
       assert.deepEqual(songPaths, [], 'the settled round must not sing a continuation into another draw');
       break;
@@ -106,21 +139,13 @@ function verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals,
         `draw ${draw} must play maygira between one and three times`);
     }
 
-    const numberEnd = media.find(event => event.stage === 'ended' && event.path === clip.path);
-    assert.ok(numberEnd, `draw ${draw} must finish its number recording`);
-    const handoff = media.filter(event => songPaths.includes(event.path) && event.at >= numberEnd.at);
-    const requests = handoff.filter(event => event.stage === 'play');
-    const endings = handoff.filter(event => event.stage === 'ended');
-    assert.deepEqual(requests.map(event => event.path), songPaths, `draw ${draw} must request the observed continuation`);
-    assert.deepEqual(endings.map(event => event.path), songPaths, `draw ${draw} must finish the complete continuation`);
-    assert.ok(requests[0].at - numberEnd.at < 500, `draw ${draw} must hand off immediately after number audio`);
-    const handoffEnd = endings.at(-1).at;
+    const { request, end } = verifyComposeHandoff({ draw, numberClip: clip, continuations, media });
     const preRoll = preRolls[index];
-    assert.ok(preRoll.spinning && preRoll.at >= requests[0].at && preRoll.at < handoffEnd,
+    assert.ok(preRoll.spinning && preRoll.ms >= request.ms && preRoll.ms < end.ms,
       `draw ${draw} must spin the cage during the continuation`);
     assert.ok(new Set(preRoll.digits.filter(digit => /^\d{2}$/.test(digit))).size >= 2,
       `draw ${draw} must scramble the LED during the continuation`);
-    const interval = rolls[index + 1].at - handoffEnd;
+    const interval = rolls[index + 1].ms - end.ms;
     assert.ok(interval >= 0 && interval < 3000, `draw ${draw + 1} must start without a nine-second delay`);
     intervals.push(interval);
   }
@@ -152,4 +177,4 @@ async function writeComposeSummary(summary) {
   }
 }
 
-module.exports = { waitForReportStage, verifyComposeGreetings, verifyComposeRound, writeComposeSummary };
+module.exports = { waitForReportStage, verifyComposeGreetings, verifyComposeHandoff, verifyComposeRound, writeComposeSummary };

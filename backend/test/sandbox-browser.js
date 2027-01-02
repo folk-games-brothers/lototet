@@ -6,7 +6,9 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { createConsole } = require('./ui-server');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
-const { waitForReportStage, verifyComposeGreetings, verifyComposeRound, writeComposeSummary } = require('./compose-console-assertions');
+const { waitForReportStage, verifyComposeGreetings, verifyComposeHandoff, verifyComposeRound, writeComposeSummary } =
+  require('./compose-console-assertions');
+const { installComposeMediaObserver } = require('./compose-media-observer');
 
 const compose = process.env.LOTO_COMPOSE_E2E === '1';
 const verifyCluster = process.argv.includes('--verify-cluster');
@@ -75,8 +77,10 @@ async function check(summary) {
     if (checkMilestone && (!checkVoice || !server || breakNumberMedia)) throw new Error('The milestone fixture requires a local Voice run');
     browser = await chromium.launch(compose ? {} : { channel: process.env.CHROME_CHANNEL || 'chrome' });
     const context = await browser.newContext({ httpCredentials: { username: 'console', password, origin } });
-    if (checkVoice) {
-      await context.addInitScript(compose => {
+    if (checkVoice && compose) {
+      await context.addInitScript(installComposeMediaObserver);
+    } else if (checkVoice) {
+      await context.addInitScript(() => {
         window.__sandboxVoice = [];
         window.__sandboxMedia = [];
         const original = HTMLMediaElement.prototype.play;
@@ -106,39 +110,9 @@ async function check(summary) {
             const source = {
               path: url.pathname, text: url.searchParams.get('text'),
               run: url.searchParams.get('run'), players: url.searchParams.get('players'),
-              drawNumber: compose && typeof BotSing !== 'undefined' ? BotSing.planned?.number : undefined,
             };
             sources.set(this, source);
             window.__sandboxMedia.push({ stage: 'play', ...source, ...speech(), at: Date.now() });
-            if (compose && source.path === '/api/session-voice/greeting') {
-              // The app reuses one Audio element. Observe native events in the same
-              // callback as the app, before finishing this clip can queue a new play.
-              this.removeEventListener('playing', observe);
-              this.removeEventListener('ended', observeEnd);
-              const onPlaying = this.onplaying;
-              const onEnded = this.onended;
-              let observedPlaying = false;
-              this.onplaying = function (event) {
-                try {
-                  return onPlaying?.call(this, event);
-                } finally {
-                  if (event.isTrusted && !observedPlaying) {
-                    observedPlaying = true;
-                    window.__sandboxVoice.push({ ...source, ...speech(), at: Date.now() });
-                  }
-                }
-              };
-              this.onended = function (event) {
-                try {
-                  return onEnded?.call(this, event);
-                } finally {
-                  if (event.isTrusted) {
-                    window.__sandboxMedia.push({ stage: 'ended', ...source, ...speech(), at: Date.now() });
-                  }
-                }
-              };
-              return original.apply(this, args);
-            }
             // The greeting Audio element is reused. Keep observations after the
             // app's handlers, which set and clear the mascot for each greeting.
             this.removeEventListener('playing', observe);
@@ -148,7 +122,7 @@ async function check(summary) {
           }
           return original.apply(this, args);
         };
-      }, compose);
+      });
     }
     await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     if (breakNumberMedia) {
@@ -278,13 +252,13 @@ async function check(summary) {
         window.__sandboxPreRolls = [];
         const display = document.querySelector('#tvLastBall');
         socket.on('botSing:pre-roll', ({ number }) => window.__sandboxPreRolls.push({
-          at: Date.now(), number, spinning: Physics.snapshot().isSpinning, digits: [display.textContent],
+          at: Date.now(), ms: performance.now(), number, spinning: Physics.snapshot().isSpinning, digits: [display.textContent],
         }));
         new MutationObserver(() => {
           if (BotSing.preRoll && lastDrawScramble !== null) window.__sandboxPreRolls.at(-1)?.digits.push(display.textContent);
         }).observe(display, { childList: true, characterData: true, subtree: true });
         socket.on('draw:rolling', ({ botSing }) => window.__sandboxRolls.push({
-          at: Date.now(), number: botSing?.number, track: window.LotoAnnouncer.drum.activeTrack,
+          at: Date.now(), ms: performance.now(), number: botSing?.number, track: window.LotoAnnouncer.drum.activeTrack,
         }));
         socket.on('draw:result', ({ number }) => window.__sandboxReveals.push({
           number, lastBall: document.querySelector('#tvLastBall')?.textContent,
@@ -413,23 +387,33 @@ async function check(summary) {
       assert.ok(playback.filter(e => e.path === '/api/session-voice/greeting').every(e => e.at <= intro[0].at));
       const continuation = playback.find(e => e.caption?.includes('Hát nối tiếp'));
       assert.equal(continuation?.path, maygira);
-      const numberEnd = mediaEvents.find(e => e.stage === 'ended' && (breakNumberMedia
-        ? e.path === '/api/tts' && e.text !== 'Con số.' : e.path === numberClip.path));
-      const handoff = mediaEvents.find(e => e.stage === 'play' && e.path === continuation.path && e.at >= numberEnd?.at);
-      assert.ok(numberEnd && handoff && handoff.at - numberEnd.at < 500, 'continuation requested immediately after the number audio');
       const next = events.find(e => e.stage === 'rolling' && e.draw === 2);
-      const handoffPlays = playback.filter(e => e.caption?.includes('Hát nối tiếp') && e.at >= continuation.at && e.at < next.at);
+      const handoffPlays = playback.filter(e => e.caption?.includes('Hát nối tiếp') && (compose
+        ? e.drawNumber === first.plannedNumber : e.at >= continuation.at && e.at < next.at));
       assert.ok(handoffPlays.length >= 1 && handoffPlays.length <= 3 && handoffPlays.every(e => e.path === maygira));
-      const continuationEnd = mediaEvents.findLast(e => e.stage === 'ended' && e.path === maygira &&
-        e.at > continuation.at && e.at <= next.at + 100);
       const preRoll = preRolls[0];
-      assert.ok(preRoll?.spinning && preRoll.at >= continuation.at && preRoll.at < continuationEnd?.at,
-        'the cage must already spin before the continuation ends');
+      let interval;
+      if (compose) {
+        const { end } = verifyComposeHandoff({ draw: 1, numberClip, continuations: handoffPlays, media: mediaEvents });
+        assert.ok(preRoll?.spinning && preRoll.ms >= continuation.ms && preRoll.ms < end.ms,
+          'the cage must already spin before the continuation ends');
+        interval = rolls[1].ms - end.ms;
+        assert.ok(interval >= 0 && interval < 3000, 'next number starts after the continuation with no nine-second delay');
+      } else {
+        const numberEnd = mediaEvents.find(e => e.stage === 'ended' && (breakNumberMedia
+          ? e.path === '/api/tts' && e.text !== 'Con số.' : e.path === numberClip.path));
+        const handoff = mediaEvents.find(e => e.stage === 'play' && e.path === continuation.path && e.at >= numberEnd?.at);
+        assert.ok(numberEnd && handoff && handoff.at - numberEnd.at < 500, 'continuation requested immediately after the number audio');
+        const continuationEnd = mediaEvents.findLast(e => e.stage === 'ended' && e.path === maygira &&
+          e.at > continuation.at && e.at <= next.at + 100);
+        assert.ok(preRoll?.spinning && preRoll.at >= continuation.at && preRoll.at < continuationEnd?.at,
+          'the cage must already spin before the continuation ends');
+        interval = next.at - continuationEnd?.at;
+        assert.ok(interval >= -150 && interval < 3000, 'next number starts after the continuation with no nine-second delay');
+      }
       assert.equal(preRoll.number, next.plannedNumber, 'pre-roll must reserve the same ball that BotSing will sing');
       assert.ok(new Set(preRoll.digits.filter(digit => /^\d{2}$/.test(digit))).size >= 2,
         'the last-number display must keep changing during the continuation');
-      const interval = next.at - continuationEnd?.at;
-      assert.ok(interval >= -150 && interval < 3000, 'next number starts after the continuation with no nine-second delay');
       if (compose) console.log('✅ [PASS] Console: opening playlist, hidden ball and first continuation');
       if (checkMilestone) {
         const fourth = events.filter(e => e.stage === 'result')[3];
