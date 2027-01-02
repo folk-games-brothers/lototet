@@ -6,7 +6,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { createConsole } = require('./ui-server');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
-const { verifyComposeGreetings, verifyComposeRound, writeComposeSummary } = require('./compose-console-assertions');
+const { waitForReportStage, verifyComposeGreetings, verifyComposeRound, writeComposeSummary } = require('./compose-console-assertions');
 
 const compose = process.env.LOTO_COMPOSE_E2E === '1';
 const verifyCluster = process.argv.includes('--verify-cluster');
@@ -216,8 +216,6 @@ async function check(summary) {
           throw new Error('Console switched to a different run');
         }
         const stage = status.dataset.stage;
-        if (target === 'greeting-overlap-verified' &&
-            document.querySelector('#log').textContent.includes('"stage":"greeting-overlap-verified"')) return true;
         if (stage === 'done') {
           if (target === 'done') return true;
           throw new Error(`Console run ${id} ended before ${target}: ${status.textContent}`);
@@ -303,7 +301,7 @@ async function check(summary) {
         const progress = logComposeProgress(report, progressController.signal);
         try {
           console.log('▶️ [RUN] Console: verify browser WAV playback and mascot cleanup');
-          await waitOwnRun('greeting-overlap-verified', 120000);
+          await waitForReportStage(report, 'greeting-overlap-verified', 120000);
           const greetingEvidence = await tv.evaluate(() => ({
             playback: window.__sandboxVoice,
             mediaEvents: window.__sandboxMedia,

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { verifyComposeGreetings } = require('./compose-console-assertions');
+const { waitForReportStage, verifyComposeGreetings } = require('./compose-console-assertions');
 
 function greetings() {
   const id = 'test-run';
@@ -31,4 +31,16 @@ test('Compose identifies the group and event when a reused audio element is misa
   const evidence = greetings();
   evidence.mediaEvents[1].players = '3,4,5';
   assert.throws(() => verifyComposeGreetings(evidence), /greeting group 1,2 must be recorded as ended/);
+});
+
+test('Compose finds the greeting milestone in the report after later stages, independent of the rendered log', async () => {
+  const verified = { stage: 'greeting-overlap-verified', first: [1, 2], second: [3, 4, 5] };
+  const report = async () => [{ stage: 'tv-ready' }, verified, { stage: 'batch-ready' }];
+  assert.equal(await waitForReportStage(report, verified.stage, 1000), verified);
+});
+
+test('Compose stops waiting if the owned report ends before greetings are verified', async () => {
+  const report = async () => [{ stage: 'tv-ready' }, { stage: 'done', outcome: 'failed' }];
+  await assert.rejects(waitForReportStage(report, 'greeting-overlap-verified', 1000),
+    /Console ended before greeting-overlap-verified: failed/);
 });

@@ -1,6 +1,21 @@
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
+const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
+
+async function waitForReportStage(report, target, timeoutMs, intervalMs = 1000) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    const events = await report();
+    const milestone = events.find(event => event.stage === target);
+    if (milestone) return milestone;
+    const done = events.find(event => event.stage === 'done');
+    if (done) throw new Error(`Console ended before ${target}: ${done.outcome}`);
+    const remaining = deadline - performance.now();
+    if (remaining > 0) await delay(Math.min(intervalMs, remaining));
+  }
+  throw new Error(`Console report did not reach ${target} within ${timeoutMs}ms`);
+}
 
 function verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents }) {
   const greeting = '/api/session-voice/greeting';
@@ -137,4 +152,4 @@ async function writeComposeSummary(summary) {
   }
 }
 
-module.exports = { verifyComposeGreetings, verifyComposeRound, writeComposeSummary };
+module.exports = { waitForReportStage, verifyComposeGreetings, verifyComposeRound, writeComposeSummary };
