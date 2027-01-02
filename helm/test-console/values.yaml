@@ -1,0 +1,8 @@
+replicaCount: 1
+voice:
+  enabled: false
+  hostPath: /voice-data
+image:
+  repository: lototet-app
+  tag: local
+  pullPolicy: IfNotPresent

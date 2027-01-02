@@ -4,12 +4,53 @@ import hashlib
 import os
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 from fastapi import FastAPI, Response
 from vieneu import Vieneu
 
 app = FastAPI()
+requests = Counter()
+cache_events = Counter()
+duration_ms = 0.0
+
+
+@app.middleware("http")
+async def instrument(request, call_next):
+    global duration_ms
+    if request.url.path != "/tts":
+        return await call_next(request)
+    start = time.monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        cache = response.headers.get("x-tts-cache")
+        if cache in ("HIT", "MISS"):
+            cache_events[cache] += 1
+        return response
+    finally:
+        requests[status] += 1
+        duration_ms += (time.monotonic() - start) * 1000
+        print(f"tts status={status}")
+
+
+@app.get("/metrics")
+async def metrics():
+    lines = [
+        f'loto_http_requests_total{{method="GET",path="/tts",status="{code}"}} {count}'
+        for code, count in requests.items()
+    ]
+    lines.extend([
+        f"loto_http_request_duration_ms_sum {duration_ms}",
+        f"loto_http_request_duration_ms_count {sum(requests.values())}",
+        f'loto_tts_cache_hits_total {cache_events["HIT"]}',
+        f'loto_tts_cache_misses_total {cache_events["MISS"]}',
+    ])
+    return Response(content="\n".join(lines) + "\n", media_type="text/plain")
+
+
 vieneu = Vieneu()
 
 # Enroll the user's local reference once at startup; keep the recording mounted

@@ -346,4 +346,14 @@ describe('Loto Tet socket integration', () => {
     });
     await zeroBetTvState;
   });
+
+  it('clears a TV bot-speaking lock when its socket disconnects', async () => {
+    const started = event(admin, 'bot:speaking', (state) => state.speaking === true);
+    tv.emit('bot:speaking', { speaking: true });
+    await started;
+
+    const stopped = event(admin, 'bot:speaking', (state) => state.speaking === false);
+    tv.close();
+    await stopped;
+  });
 });

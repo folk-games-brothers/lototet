@@ -1,4 +1,17 @@
 # Default values for local k3d lab (single node, 16GB RAM machine).
+split:
+  enabled: false
+  frontendImageTag: "" # Optional independent frontend rollout in split mode.
+  backendImageTag: "" # Optional independent backend rollout without restarting the database.
+  existingSecret: loto-runtime
+  nodePort: 31000
+  publicHost: localhost
+  frontendResources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 192Mi }
+  dbResources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
 
 app:
   image:

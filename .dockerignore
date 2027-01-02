@@ -1,5 +1,9 @@
 .git
 .github
+voice-data
+**/.env*
+**/*.db*
+**/*.pem
 **/node_modules
 **/__pycache__
 **/*.py[cod]

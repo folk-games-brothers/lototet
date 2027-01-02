@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lô Tô Tết · Test Console</title>
+<style>
+  body { margin: auto; max-width: 900px; padding: 3vw; background: #171313; color: #fff3cf; font: 16px/1.55 system-ui; }
+  h1, a, strong { color: #ffd54f; }
+  section, pre { background: #241d1d; padding: 1.25rem; border: 1px solid #624e38; border-radius: .8rem; }
+  section { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+  button, input { font: inherit; color: inherit; background: #382929; padding: .5em .8em; border: 1px solid #846d52; border-radius: .45em; }
+  button { cursor: pointer; }
+  button:first-of-type { background: #961b1b; border-color: #ffd54f; }
+  button:disabled { opacity: .45; cursor: default; }
+  pre { max-height: 48vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>Lô Tô Tết · Test Console</h1>
+<p>Isolated game · temporary SQLite · one run at a time. Ticket counts rotate through 1, 2, 3 and 4 per player (50 tickets for 20 players). Real-time starts with five solo players, then three pairs, then groups of three. Quick Smoke simulates the TV.</p>
+<section>
+  <label>Players <input id="players" type="number" min="1" max="50" value="20"></label>
+  <button id="real">Run Real-Time Test</button>
+  <button id="voice" disabled>Run Real-Time + Voice (BotSing)</button>
+  <button id="quick">Quick Smoke</button>
+  <button id="stop" disabled>Stop</button>
+</section>
+<p>BotSing with 4+ players includes overlapping arrivals before ticket selection: two join first, then another group joins during their greeting. Click the TV to let the scenario proceed.</p>
+<p id="prompt" hidden><a id="tv" target="_blank" rel="noopener">Open session TV</a> · Click anywhere inside the TV tab once to enable audio. Keep it visible until the game finishes.</p>
+<strong id="status" role="status">Idle</strong>
+<pre id="log"></pre>
+<a href="/api/report" download="test-report.json">Download latest report</a>
+<script>
+  const byId = id => document.getElementById(id);
+  const log = byId('log');
+  let id;
+  let running = false;
+  let voiceAvailable = false;
+  function busy(value) {
+    running = value;
+    for (const control of ['real', 'quick', 'players']) byId(control).disabled = value;
+    byId('voice').disabled = value || !voiceAvailable;
+    byId('stop').disabled = !value;
+  }
+  async function post(action, mode) {
+    try {
+      const response = await fetch('/api/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action === 'stop' ? { run: id } : { mode, players: byId('players').valueAsNumber }),
+      });
+      if (!response.ok) throw new Error(response.statusText);
+    } catch (error) { byId('status').textContent = error.message; }
+  }
+  byId('real').onclick = () => post('run', 'realtime');
+  byId('voice').onclick = () => post('run', 'realtime-voice');
+  byId('quick').onclick = () => post('run', 'smoke');
+  byId('stop').onclick = () => post('stop');
+  const events = new EventSource('/api/events');
+  fetch('/api/status').then(r => r.ok ? r.json() : null).then(state => {
+    voiceAvailable = state?.voiceAvailable === true;
+    busy(running);
+    byId('voice').title = voiceAvailable ? 'Use the main TV BotSing sequence in an isolated game' : 'Console voice directory or TTS is not configured';
+  }).catch(() => {});
+  events.onerror = () => { byId('status').textContent = 'Reconnecting…'; };
+  events.onmessage = message => {
+    const { at, stage, ...data } = JSON.parse(message.data);
+    if (stage === 'starting') {
+      id = data.id;
+      log.textContent = '';
+      busy(true);
+    }
+    if (stage === 'waiting-tv') byId('tv').href = '/tv.html?run=' + id;
+    byId('prompt').hidden = stage !== 'waiting-tv';
+    if (stage === 'done') busy(false);
+    byId('status').dataset.run = id || '';
+    byId('status').dataset.stage = stage;
+    byId('status').textContent = stage === 'batch-start' || stage === 'batch-ready'
+      ? `Batch ${data.batch} (${data.size} at once) · ${data.ready}/${data.players} ready`
+      : stage === 'greeting-overlap-start' ? 'Waiting for first group greeting · tap the session TV to enable audio'
+      : stage === 'greeting-playing' ? `Greeting Load${data.players.join(', Load')}`
+      : stage === 'greeting-overlap-verified' ? 'Overlapping arrivals verified · starting ticket preparation'
+      : data.outcome || stage;
+    log.append(`${new Date(at).toISOString()}  ${stage}  ${JSON.stringify(data)}\n`);
+    log.scrollTop = log.scrollHeight;
+  };
+</script>
+</html>

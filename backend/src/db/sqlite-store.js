@@ -180,6 +180,16 @@ class SqliteStore {
     });
   }
 
+  // Persist related changes in one transaction (also used by the DB service).
+  saveRound(game, finances, history) {
+    this._tx(() => {
+      this._saveGameStateTx(game);
+      this.stmtClearFinances.run();
+      for (const [key, value] of Object.entries(finances)) this._upsertFinanceTx(key, value);
+      if (history) this._pushHistoryTx(history, 50);
+    });
+  }
+
   loadHistory(limit = 50) {
     const rows = this.stmtLoadHistory.all(limit);
     const out = [];
@@ -199,7 +209,10 @@ class SqliteStore {
   }
 
   pushHistory(entry, max = 50) {
-    this._tx(() => {
+    this._tx(() => this._pushHistoryTx(entry, max));
+  }
+
+  _pushHistoryTx(entry, max) {
       this._upsertHistoryTx(entry);
       // keep only newest max (by ended_at desc, then imported_at desc)
       this.db.prepare(`
@@ -208,7 +221,6 @@ class SqliteStore {
           SELECT game_id FROM game_history ORDER BY ended_at DESC, imported_at DESC LIMIT ?
         )
       `).run(max);
-    });
   }
 
   clearHistory() {

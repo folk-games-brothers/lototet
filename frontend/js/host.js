@@ -339,6 +339,7 @@ function renderPlayers() {
         </div>
         <div class="player-detail-actions">
           <span class="player-total-won">Thành tích: <b>${fmt(Number(p.totalWon) || 0)}</b></span>
+          <button class="mini-btn" data-action="deposit-quick" data-player-id="${pid}" type="button">Nạp nhanh</button>
           <button class="mini-btn" data-action="pay-reward" data-player-id="${pid}" type="button">Trả thưởng</button>
           <button class="mini-btn" data-action="offset-debt" data-player-id="${pid}" type="button">Cấn nợ</button>
         </div>
@@ -411,6 +412,9 @@ $('playerList').addEventListener('click', (event) => {
     const pid = button.dataset.playerId;
     if (button.dataset.action === 'kick' && confirm('Kick người chơi này khỏi ván hiện tại và xoá dữ liệu vé của họ?')) {
       socket.emit('admin:kick-player', { playerId: pid });
+    } else if (button.dataset.action === 'deposit-quick') {
+      socket.emit('admin:wallet-deposit-quick', { playerId: pid });
+      toast('Đã nạp nhanh theo mức cược/vé.');
     } else if (button.dataset.action === 'pay-reward' && confirm('Trả toàn bộ tiền thưởng chưa trả cho người chơi này? (Thành tích giữ nguyên)')) {
       socket.emit('admin:pay-reward', { playerId: pid });
     } else if (button.dataset.action === 'offset-debt' && confirm('Dùng tiền thưởng chưa trả để cấn nợ? (Thành tích giữ nguyên)')) {
@@ -508,6 +512,16 @@ const btnKickAll = $('btnKickAll');
 if (btnKickAll) btnKickAll.addEventListener('click', () => {
   if (!confirm('Kick TẤT CẢ người chơi và xoá dữ liệu vé của họ?')) return;
   socket.emit('admin:kick-all');
+});
+
+$('btnDepositAllQuick')?.addEventListener('click', () => {
+  const bet = Number(state.config?.betPerTicket) || 0;
+  const players = (state.players || []).filter((p) => !p.waitingNextRound).length;
+  if (!players) { toast('Chưa có người chơi để nạp.'); return; }
+  if (!bet) { toast('Mức cược mỗi vé đang = 0.'); return; }
+  if (!confirm(`Nạp nhanh cho TẤT CẢ ${players} người chơi?\nMỗi người = mức cược (${bet.toLocaleString('vi-VN')}đ) x số vé đang giữ.`)) return;
+  socket.emit('admin:wallet-deposit-all-quick');
+  toast('Đã gửi lệnh nạp nhanh cho tất cả.');
 });
 // Bot đọc số luôn bật theo yêu cầu.
 // Đã bỏ toggle âm thanh lồng cầu theo yêu cầu; chỉ giữ bot đọc số.

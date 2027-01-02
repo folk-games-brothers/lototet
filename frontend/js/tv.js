@@ -1,7 +1,12 @@
 /* ============================================================
    MÀN HÌNH TV - lồng cầu vật lý thật (Matter.js) + kết quả realtime
    ============================================================ */
-const socket = io();
+const tvConnection = window.LotoTvConnection;
+const tvRun = tvConnection ? new URLSearchParams(location.search).get('run') : null;
+const socket = tvConnection ? io({
+  transports: ['polling'], reconnection: false, query: { run: tvRun },
+  autoConnect: tvRun === tvConnection.run,
+}) : io();
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
 const pad = (n) => String(n).padStart(2, '0');
@@ -14,14 +19,17 @@ const LotoAudio = window.LotoAudio || {
 
 let stateLoaded = false;
 let lastConfig = null;
+let tvRoundStarted = false;
+let tvAudioUnlocked = false;
 // Tránh re-render khi state không đổi (TV nhận tv:state khá thường xuyên).
 const tvRenderCache = Object.create(null);
 
 const BotSing = {
   enabled: true,
   speaking: false,
+  autoRunning: false,
+  preRoll: null,
   planned: null,
-  audio: null,
   queue: [],
   startedForGame: false,
   lastWaitingSig: '',
@@ -84,7 +92,7 @@ const Physics = (() => {
     sprite.ctx.font = `800 ${Math.round(BALL_R * 1.05)}px "Baloo 2", sans-serif`;
     sprite.ctx.textAlign = 'center';
     sprite.ctx.textBaseline = 'middle';
-    sprite.ctx.fillText(pad(Number(number)), c, c + 0.5);
+    sprite.ctx.fillText(number === '?' ? '?' : pad(Number(number)), c, c + 0.5);
     // Dấu chấm dưới số: mốc phân biệt chiều đọc khi bóng nằm nghiêng/ngược
     // (06 vs 90, 09 vs 60...).
     sprite.ctx.beginPath();
@@ -184,6 +192,8 @@ const Physics = (() => {
   let slotBalls = Array.from({ length: SLOTS.minCount }, () => []);
   let slotCount = SLOTS.minCount;
   let rollingBall = null;         // { ball, number, slot, t }
+  let hiddenFlight;
+  let hiddenLanding;
   let settleUntil = 0;            // chạy thêm vài trăm ms để bi dừng hẳn rồi mới tạm dừng
   let fanAngle = 0;
   let airUntil = 0;
@@ -379,7 +389,7 @@ const Physics = (() => {
     return slots;
   }
   function syncSlots(drawn) {
-    if (rollingBall) return; // đang thả bi, đợi xong rồi đồng bộ
+    if (rollingBall || hiddenLanding) return; // giữ nguyên chỗ bóng chưa công bố
     const want = slotsFromDrawn(drawn);
     if (want.length !== slotBalls.length || want.some((s, i) => s.join() !== (slotBalls[i] || []).join())) {
       slotBalls = want;
@@ -520,19 +530,20 @@ const Physics = (() => {
   }
 
   // Khoang hứng ở đáy lồng nhận 1 bi NGẪU NHIÊN rồi đẩy bi đó lên ống dẫn.
-  function captureBall() {
-    if (resultSent) return;
+  function captureBall(hideNumber = false, reservedNumber) {
+    if (resultSent) return false;
     const list = [...balls.values()];
-    if (!list.length) return;
+    if (!list.length) return false;
+    let ball = list[Math.floor(Math.random() * list.length)];
+    const wanted = reservedNumber ?? ((hideNumber || BotSing.enabled) ? BotSing.planned?.number : undefined);
+    if (wanted != null) {
+      const found = list.find((b) => Number(b.plugin.number) === wanted);
+      if (!found) return false;
+      ball = found;
+    }
     resultSent = true;
     rolling = false;
     airUntil = 0;
-    let ball = list[Math.floor(Math.random() * list.length)];
-    if (BotSing && BotSing.enabled && BotSing.planned && BotSing.planned.number != null) {
-      const wanted = Number(BotSing.planned.number);
-      const found = list.find((b) => Number(b.plugin.number) === wanted);
-      if (found) ball = found;
-    }
     const number = Number(ball.plugin.number);
     const slot = openSlotIndex();
     if (!slotBalls[slot]) slotBalls[slot] = [];
@@ -544,12 +555,13 @@ const Physics = (() => {
     Body.setAngularVelocity(ball, 0);
     ball.isSensor = true; // không va chạm với các bi khác khi đang được đưa lên ống
     rollingBall = {
-      ball, number, slot, targetX, dropPoint, t: 0,
+      ball, number, slot, targetX, dropPoint, hideNumber, gameId: currentGameId, t: 0,
       riseMs: Math.max(900, Math.round(ROLL_MS * 0.5)),
       from: { x: ball.position.x, y: ball.position.y },
     };
     settleUntil = performance.now() + 900;
     // Đã tắt toàn bộ âm thanh lồng cầu; chỉ giữ bot đọc số.
+    return true;
   }
 
   // Cửa thả tại tâm cột: mở khi bi đang đi qua ray tới cột đích.
@@ -622,16 +634,35 @@ const Physics = (() => {
     Body.setVelocity(rollingBall.ball, { x: 0, y: 0 });
     Body.setAngularVelocity(rollingBall.ball, rollingBall.ball.angularVelocity * 0.9);
     if (k >= 1) {
-      // Đã tắt âm thanh cộp/nảy phụ.
-      slotBalls[rollingBall.slot].push(rollingBall.number);
-      // Chỉ chốt kết quả sau khi bi đã thực sự nằm trong khay.
-      socket.emit('draw:physics-result', { number: rollingBall.number, gameId: currentGameId });
-      socket.emit('draw:landed', { number: rollingBall.number, gameId: currentGameId });
-      Composite.remove(engine.world, rollingBall.ball);
-      balls.delete(rollingBall.number);
+      const landed = rollingBall;
+      Composite.remove(engine.world, landed.ball);
+      balls.delete(landed.number);
       rollingBall = null;
+      if (landed.hideNumber) {
+        hiddenLanding = landed;
+        showLastDraw('?');
+        finishHiddenFlight(true);
+      } else {
+        publishLanding(landed);
+      }
       settleUntil = Math.max(settleUntil, performance.now() + 400);
     }
+  }
+
+  function finishHiddenFlight(landed) {
+    if (!hiddenFlight) return;
+    const { timer, resolve } = hiddenFlight;
+    hiddenFlight = null;
+    clearTimeout(timer);
+    resolve(landed);
+  }
+
+  function publishLanding({ slot, number, gameId }) {
+    slotBalls[slot].push(number);
+    // In BotSing both events are held until reveal, so the next-roll interval
+    // starts after the number is public, not when the placeholder lands.
+    socket.emit('draw:physics-result', { number, gameId });
+    socket.emit('draw:landed', { number, gameId });
   }
 
   /* ---------------- Vẽ ---------------- */
@@ -647,7 +678,7 @@ const Physics = (() => {
 
   function drawBall(number, x, y, angle = 0) {
     const body = ensureBallSprites();
-    const digits = ensureNumberSprite(Number(number));
+    const digits = ensureNumberSprite(number);
     if (!body || !digits) return;
     const half = SPRITE_SIZE / 2;
     ctx.save();
@@ -1052,6 +1083,7 @@ const Physics = (() => {
         const ang = (((Number(col[j]) * 137.508) + j * 47.3 + i * 29.1) % 360) * Math.PI / 180;
         drawBall(col[j], cx, cy, ang);
       }
+      if (hiddenLanding?.slot === i) drawBall('?', cx, slotBallY(col.length));
 
       // Bảng nhãn vàng đáy ống (01..05 / ..10)
       const labelH = SLOT_LABEL_H;
@@ -1217,7 +1249,7 @@ const Physics = (() => {
     // Viên bi đang di chuyển: trên phễu, dưới khung ray & miệng oval.
     if (rollingBall) {
       const b = rollingBall.ball;
-      drawBall(rollingBall.number, b.position.x, b.position.y, b.angle);
+      drawBall(rollingBall.hideNumber ? '?' : rollingBall.number, b.position.x, b.position.y, b.angle);
     }
     drawTubeAndRail();   // ống/ray đè lên bi -> bi trông chạy trong lòng ống
     drawCollar();        // miệng lồng đè lên ống
@@ -1237,6 +1269,7 @@ const Physics = (() => {
         settleActive: settleUntil > performance.now(),
         frictionAir: balls.size ? balls.values().next().value.frictionAir : null,
         spinEndTime,
+        hasHiddenLanding: !!hiddenLanding,
       };
     },
     // Cho phép kiểm tra vật lý trong môi trường timer bị throttle (Safari automation).
@@ -1318,23 +1351,51 @@ const Physics = (() => {
       airUntil = Date.now() + 2500;
       clearTimeout(spinTimer); spinTimer = null;
     },
-    // Bot mode: thả bóng vào khay theo nhịp audio.
-    releaseBall() {
+    ballTravelMs() { return ROLL_MS + Math.max(900, Math.round(ROLL_MS * 0.5)); },
+    // BotSing transports the ball without publishing its number.
+    releaseHiddenBall(number) {
       ensureEngine();
-      if (resultSent) return false;
-      try { console.warn('[LOTO-DEBUG] releaseBall', {t:Date.now(), resultSent, isSpinning, rolling}); } catch(e) {}
-      stopSpin('releaseBall');
-      captureBall();
+      if (!rolling || resultSent) return Promise.resolve(false);
+      stopSpin('releaseHiddenBall');
+      if (!captureBall(true, number)) return Promise.resolve(false);
+      return new Promise(resolve => {
+        hiddenFlight = { resolve, timer: setTimeout(() => finishHiddenFlight(false), 12000) };
+      });
+    },
+    revealHiddenBall(number, gameId) {
+      if (!hiddenLanding || hiddenLanding.number !== number || hiddenLanding.gameId !== gameId) return false;
+      const landed = hiddenLanding;
+      hiddenLanding = null;
+      publishLanding(landed);
+      draw();
       return true;
     },
+    acceptExternalResult(number) {
+      this.cancel();
+      const ball = balls.get(number);
+      if (ball) {
+        Composite.remove(engine.world, ball);
+        balls.delete(number);
+      }
+    },
     cancel() {
+      finishHiddenFlight(false);
       clearSpinTimers();
       rolling = false;
       resultSent = false;
       settleUntil = 0;
       balls.forEach((ball) => { ball.frictionAir = 0.015; });
-      if (rollingBall) { Composite.remove(engine.world, rollingBall.ball); rollingBall = null; }
+      const unfinished = rollingBall || hiddenLanding;
+      if (unfinished) {
+        const { ball, number, from } = unfinished;
+        if (hiddenLanding) { Composite.add(engine.world, ball); balls.set(number, ball); }
+        ball.isSensor = false;
+        Body.setPosition(ball, from);
+        Body.setVelocity(ball, { x: 0, y: 0 });
+      }
+      rollingBall = hiddenLanding = null;
       if (gate) Body.setPosition(gate, { x: GATE_CLOSED.x, y: GATE_CLOSED.y });
+      draw();
     },
     reset(min, max) {
       ensureEngine();
@@ -1550,7 +1611,7 @@ function showLastDraw(number) {
   const wrap = $('tvLastDraw');
   const ball = $('tvLastBall');
   if (!wrap || !ball) return;
-  ball.textContent = pad(Number(number));
+  ball.textContent = number === '?' ? '?' : pad(Number(number));
   ball.classList.remove('is-waiting', 'is-new');
   wrap.classList.remove('is-live');
   // Ép reflow để animation chạy LẠI hoàn toàn dù số trước đó vẫn là số mới.
@@ -1588,143 +1649,178 @@ function botSetSpeaking(speaking) {
     }
   }
 }
-function stopBotAudio(reason = 'stopped') {
-  if (BotSing.audio) {
-    const a = BotSing.audio;
-    try { a.pause(); } catch (e) {}
-    try { a.src = ''; } catch (e) {}
-    BotSing.audio = null;
-    if (BotSing._audioFinish) {
-      const fn = BotSing._audioFinish;
-      BotSing._audioFinish = null;
-      try { fn(reason); } catch (e) {}
-    }
-  }
+function stopBotAudio(reason = 'stopped', channel = BotSing) {
+  channel._audioFinish?.(reason);
 }
-function playAudioUrl(url, { volume = 1, onTimeUpdate, onEnded, timeoutMs = 120000 } = {}) {
+function tvMediaUrl(url) {
+  if (!tvRun) return url;
+  const resource = new URL(url, location.origin);
+  if (resource.origin !== location.origin) return url;
+  if (resource.pathname === '/api/tts' || resource.pathname.startsWith('/voice-data/')) {
+    resource.searchParams.set('run', tvRun);
+    return resource.pathname + resource.search;
+  }
+  return url;
+}
+function playAudioUrl(url, {
+  audio, channel = BotSing, volume = 1, caption, mood = 'normal', onPlaying, onTimeUpdate, onEnded, timeoutMs = 120000,
+} = {}) {
   return new Promise((resolve) => {
-    stopBotAudio('replaced');
-    const a = new Audio(url);
-    BotSing.audio = a;
+    stopBotAudio('replaced', channel);
+    const a = audio ?? new Audio();
     a.volume = Math.max(0, Math.min(1, volume));
     let done = false;
     let timer = null;
+    let showingSpeech = false;
+    function hideSpeech() {
+      if (!showingSpeech) return;
+      showingSpeech = false;
+      window.LotoMascot?.endSpeech?.();
+    }
     const finish = (reason) => {
       if (done) return;
       done = true;
       if (timer) { clearTimeout(timer); timer = null; }
-      if (BotSing._audioFinish === finish) BotSing._audioFinish = null;
-      if (BotSing.audio === a) BotSing.audio = null;
+      if (channel._audioFinish === finish) channel._audioFinish = null;
       a.ontimeupdate = null;
       a.onended = null;
       a.onerror = null;
+      a.onplaying = a.onwaiting = a.onpause = null;
+      hideSpeech();
+      a.pause();
+      a.removeAttribute('src');
+      a.load();
       resolve(reason);
     };
-    BotSing._audioFinish = finish;
+    channel._audioFinish = finish;
     timer = setTimeout(() => finish('timeout'), Math.max(1000, timeoutMs));
     a.ontimeupdate = () => { try { onTimeUpdate && onTimeUpdate(a); } catch (e) {} };
     a.onended = () => { try { onEnded && onEnded(a); } catch (e) {} finish('ended'); };
     a.onerror = () => finish('error');
+    a.onwaiting = a.onpause = hideSpeech;
+    a.onplaying = () => {
+      if (done) return;
+      if (caption) {
+        showingSpeech = true;
+        window.LotoMascot?.showSpeech?.(caption, mood);
+      }
+      onPlaying?.();
+    };
+    a.src = tvMediaUrl(url);
     const p = a.play();
-    if (p && typeof p.catch === 'function') p.catch(() => finish('error'));
+    if (p && typeof p.catch === 'function') p.catch(error => finish(error?.name === 'NotAllowedError' ? 'blocked' : 'error'));
   });
 }
-async function playTtsText(text, mood = 'normal') {
+async function playTtsText(text, mood = 'normal', timeoutMs) {
   if (!text) return 'empty';
-  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech(String(text), mood); } catch (e) {}
   const url = `/api/tts?text=${encodeURIComponent(String(text))}`;
-  const r = await playAudioUrl(url, { volume: 1 });
-  return r;
+  return playAudioUrl(url, { volume: 1, caption: String(text), mood, timeoutMs });
+}
+async function playBotContinuation(plan) {
+  if (BotSing.planned !== plan || !plan.revealed || !plan.autoHandoff || !BotSing.autoRunning) return;
+  const handoff = { number: plan.number, gameId: plan.gameId };
+  let sentStart = false;
+  const playlist = plan.continuationPlaylist || [];
+  const active = () => BotSing.autoRunning && BotSing.planned === plan;
+  function releaseNextBall() {
+    const preRoll = BotSing.preRoll;
+    if (active() && preRoll?.gameId === plan.gameId && Number.isInteger(preRoll.number)) {
+      preRoll.flight ??= Physics.releaseHiddenBall(preRoll.number);
+    }
+  }
+  try {
+    if (!playlist.length) return;
+    plan.continuing = true;
+    for (const [index, url] of playlist.entries()) {
+      if (!active()) break;
+      await playAudioUrl(url, {
+        caption: '🎶 Hát nối tiếp...', timeoutMs: 15000,
+        onPlaying() {
+          if (!sentStart && active()) {
+            sentStart = true;
+            socket.emit('botSing:continuation-start', handoff);
+          }
+        },
+        onTimeUpdate(a) {
+          if (index === playlist.length - 1 && Number.isFinite(a.duration) &&
+              (a.duration - a.currentTime) * 1000 <= Physics.ballTravelMs()) releaseNextBall();
+        },
+      });
+    }
+    releaseNextBall();
+  } finally {
+    plan.continuing = false;
+    if (BotSing.planned === plan && BotSing.autoRunning) {
+      socket.emit('botSing:continuation-done', handoff);
+    }
+  }
 }
 async function runBotSingSequence(plan) {
-  BotSing.planned = plan;
-  try { console.warn('[LOTO-DEBUG] runBotSingSequence start', {t:Date.now(), plan}); } catch(e) {}
-  if (!plan || !plan.enabled) return;
-  // giảm tiếng quay số
-  try { LotoAudio.setDuck(true); LotoAudio.setEnabled(true); } catch (e) {}
-  const singUrl = plan.singUrl || '/voice-data/loto-voice1.mp3';
-  const singCount = Math.max(1, Math.min(3, Number(plan.singCount) || 1));
-  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech('🎶 Lô tô... lô tô...'); } catch (e) {}
-  for (let i = 0; i < singCount; i++) {
-    if (!BotSing.planned || BotSing.planned.gameId !== plan.gameId) { try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {} return; }
-    await playAudioUrl(singUrl, { volume: 1 });
+  if (!plan?.enabled || BotSing.planned !== plan) return;
+  const active = () => BotSing.planned === plan;
+  const intro = plan.openingPlaylist || [];
+  const hasPhysics = plan.mode === 'physics';
+  let flight = plan.preparedFlight;
+  function releaseHidden() {
+    if (hasPhysics && active()) flight ??= Physics.releaseHiddenBall(plan.number);
   }
-  if (!BotSing.planned || BotSing.planned.gameId !== plan.gameId) { try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {} return; }
-  const numberUrl = plan.numberUrl;
-  if (!numberUrl) {
-    // Fallback VieNeu: "Con số ... (ngưng) ... hai mươi bảy!"
-    botSetSpeaking(true);
-    try {
-      await playTtsText(`Con số.`);
-      await new Promise((r) => setTimeout(r, 450));
-      let released = false;
-      try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
-      if (!released) { try { Physics.stopOnResult(); } catch (e) {} }
-      await playTtsText(`${plan.numberText || plan.number}!`);
-    } finally {
-      botSetSpeaking(false);
+  function reveal() {
+    if (hasPhysics && active() && !plan.revealed) {
+      plan.revealed = Physics.revealHiddenBall(plan.number, plan.gameId);
     }
-    // fallback reveal nếu animation không hoàn tất
-    setTimeout(() => {
-      try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
-    }, 3500);
-    BotSing.planned = null;
-    try { LotoAudio.setDuck(false); } catch (e) {}
-    return;
   }
-  try { window.LotoMascot && window.LotoMascot.showSpeech && window.LotoMascot.showSpeech('🎶 Đang hát số...'); } catch (e) {}
-  let spinStopped = false;
-  let captured = false;
-  const stopSpinBeforeEndSec = Number(plan.stopSpinBeforeEndSec || 5);
-  const captureBeforeEndSec = Number(plan.captureBeforeEndSec || 4);
-  try { console.warn('[LOTO-DEBUG] numberSong start', {t:Date.now(), numberUrl, stopSpinBeforeEndSec, captureBeforeEndSec}); } catch(e) {}
-  await playAudioUrl(numberUrl, {
-    volume: 1,
-    onTimeUpdate: (a) => {
-      const dur = Number(a.duration);
-      const cur = Number(a.currentTime);
-      if (!Number.isFinite(dur) || dur <= 0) return;
-      const remain = dur - cur;
-      // Chặn trigger sớm do metadata duration sai (đã gặp: dừng sau 2-3s khi bài còn dài).
-      const playedEnough = cur >= Math.min(5, dur * 0.35);
-      if (!playedEnough) return;
-      if (!spinStopped && remain <= stopSpinBeforeEndSec) {
-        try { console.warn('[LOTO-DEBUG] trigger slowSpinVisual', {t:Date.now(), cur, dur, remain}); } catch(e) {}
-        spinStopped = true;
-        // Dừng quay lồng (visual) nhưng giữ gió để bóng chưa rớt xuống sớm
-        try { Physics.slowSpinVisual && Physics.slowSpinVisual(); } catch (e) {}
+  LotoAudio.setDuck(true);
+  try {
+    for (const [i, url] of intro.entries()) {
+      if (!active()) return;
+      await playAudioUrl(url, {
+        caption: '🎶 Lô tô... lô tô...', timeoutMs: 15000,
+        onTimeUpdate(a) {
+          if (i === intro.length - 1 && Number.isFinite(a.duration) &&
+              (a.duration - a.currentTime) * 1000 <= Physics.ballTravelMs()) releaseHidden();
+        },
+      });
+    }
+    if (!active()) return;
+    if (hasPhysics) {
+      releaseHidden();
+      if (!await flight || !active()) return;
+    }
+    if (plan.numberUrl) {
+      const result = await playAudioUrl(plan.numberUrl, {
+        caption: '🎶 Đang hát số...',
+        timeoutMs: 105000,
+        onTimeUpdate(a) {
+          if (!Number.isFinite(a.duration) || a.duration <= 0 || a.currentTime <= 0) return;
+          const configuredLead = Number(plan.revealBeforeEndSec);
+          const lead = Number.isFinite(configuredLead) ? Math.max(0, configuredLead) : 3;
+          // Keep the ball hidden for most of unusually short recordings.
+          if (a.duration - a.currentTime <= Math.min(lead, a.duration * 0.25)) reveal();
+        },
+      });
+      if (result === 'ended' || plan.revealed) {
+        reveal();
+        await playBotContinuation(plan);
+        return;
       }
-      if (!captured && remain <= captureBeforeEndSec) {
-        captured = true;
-        let released = false;
-        try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
-        if (!released) {
-          try { Physics.stopOnResult(); } catch (e) {}
-          setTimeout(() => {
-            try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
-          }, 1500);
-        }
+      if (!active()) return;
+    }
+    // Missing or unreadable recording: keep '?' through the prefix, then reveal and read the number.
+    await playTtsText('Con số.', 'normal', 10000);
+    if (!active()) return;
+    reveal();
+    await playTtsText(`${plan.numberText || plan.number}!`, 'normal', 12000);
+    await playBotContinuation(plan);
+  } finally {
+    if (active()) {
+      if (hasPhysics && !plan.revealed) {
+        Physics.cancel();
+        resetLastDraw();
       }
-    },
-    onEnded: () => {
-      if (!spinStopped) { try { Physics.stopOnResult(); } catch (e) {} }
-      if (!captured) {
-        captured = true;
-        let released = false;
-        try { released = !!(Physics.releaseBall && Physics.releaseBall()); } catch (e) {}
-        if (!released) {
-          try { Physics.stopOnResult(); } catch (e) {}
-        }
-      }
-      // fallback nếu vì lý do nào đó chưa emit kết quả
-      setTimeout(() => {
-        try { socket.emit('draw:physics-result', { number: plan.number, gameId: plan.gameId }); } catch (e) {}
-      }, 3500);
-    },
-  });
-  BotSing.planned = null;
-  try { LotoAudio.setDuck(false); } catch (e) {}
-  try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+      BotSing.planned = null;
+      LotoAudio.setDuck(false);
+    }
+  }
 }
 
 function pickRambleMessage(state) {
@@ -1747,6 +1843,7 @@ function pickRambleMessage(state) {
   return msgs[Math.floor(Math.random() * msgs.length)];
 }
 function scheduleRamble(state) {
+  if (tvConnection?.sessionVoice) return; // The isolated lobby has scripted arrivals to greet.
   if (BotSing.rambleTimer) return; // đã có lịch, đừng reset liên tục (tv:state đến thường xuyên)
   if (!BotSing.enabled) return;
   const started = ((state && state.drawn) || []).length > 0;
@@ -1772,10 +1869,20 @@ function cancelRamble() {
 }
 let lastConfigState = null;
 
+function syncTvMusic() {
+  const drum = window.LotoAnnouncer?.drum;
+  if (tvRoundStarted) drum?.pause();
+  else if (tvAudioUnlocked && drum?.activeTrack !== 'waiting') drum?.playWaiting();
+}
+
 /* ============================================================
    STATE / SOCKET
    ============================================================ */
 function applyState(s) {
+  if (typeof s.roundStarted === 'boolean') {
+    tvRoundStarted = s.roundStarted;
+    syncTvMusic();
+  }
   lastConfigState = s || lastConfigState;
   lastConfig = s.config || lastConfig;
   if (typeof s.botSingLoto === 'boolean') BotSing.enabled = s.botSingLoto;
@@ -1833,25 +1940,44 @@ socket.on('qr:ready', ({ dataUrl, joinUrl }) => {
   if (url && joinUrl) url.textContent = joinUrl;
 });
 
+socket.on('botSing:pre-roll', ({ min, max, gameId, number } = {}) => {
+  if (!BotSing.autoRunning || !BotSing.enabled || !gameId || BotSing.preRoll) return;
+  const lastNumber = Number.parseInt($('tvLastBall')?.textContent, 10);
+  BotSing.preRoll = { gameId, number, lastNumber };
+  // Keep the reserved ball masked; the final continuation clip times its release.
+  Physics.startRoll(min || 1, max || 90, gameId, undefined, true);
+  startLastDrawScramble(min || 1, max || 90);
+});
+
 socket.on('draw:rolling', ({ min, max, mode, duration, gameId, botSing } = {}) => {
   cancelRamble();
-  startLastDrawScramble(min || 1, max || 90);
+  tvRoundStarted = true;
+  syncTvMusic();
+  const preRoll = BotSing.preRoll;
+  const alreadySpinning = !!botSing && preRoll?.gameId === gameId && preRoll.number === botSing.number;
+  if (preRoll && !alreadySpinning) Physics.cancel();
+  if (!alreadySpinning || (!preRoll.flight && lastDrawScramble === null)) startLastDrawScramble(min || 1, max || 90);
   if (botSing && BotSing.enabled) {
-    BotSing.planned = Object.assign({ gameId }, botSing);
+    BotSing.planned = { ...botSing, gameId, mode, preparedFlight: alreadySpinning ? preRoll.flight : undefined };
   } else {
     BotSing.planned = null;
   }
-  if (mode === 'physics') {
+  BotSing.preRoll = null;
+  if (mode === 'physics' && !alreadySpinning) {
     Physics.startRoll(min || 1, max || 90, gameId, duration);
   }
-  // Khi bắt đầu chơi, chuyển từ nhạc Tết chờ sang beatloto.
-  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playGame();
   if (botSing && BotSing.enabled) {
-    runBotSingSequence(Object.assign({ gameId }, botSing));
+    runBotSingSequence(BotSing.planned);
   }
 });
 socket.on('draw:result', ({ number } = {}) => {
-  const botSequenceActive = !!(BotSing.enabled && BotSing.planned);
+  const plan = BotSing.planned;
+  if (plan?.mode === 'physics' && !plan.revealed) {
+    // Another TV may already have published the result.
+    BotSing.planned = null;
+    Physics.acceptExternalResult(number);
+  }
+  const botSequenceActive = !!BotSing.planned;
   // Trong bot sing sequence, sequence tự điều khiển quạt/bóng/audio.
   if (!botSequenceActive) {
     // Công bố số từ server là mốc dừng dứt khoát: tắt gió, bắt đầu hãm ngay.
@@ -1889,6 +2015,7 @@ socket.on('host:kinh', ({ latest, winners, prizePerWinner }) => {
             setTimeout(() => { clearInterval(t); r(); }, 15000);
           });
           await wait();
+          if (BotSing.planned || BotSing.autoRunning) continue;
           botSetSpeaking(true);
           try { await playTtsText(`Chúc mừng ${w.name} đã thắng lớn! Lì xì mọi người đi nào`); }
           finally { botSetSpeaking(false); }
@@ -1934,10 +2061,15 @@ socket.on('tv:rules', ({ visible }) => {
   tvRenderCache.rulesVisible = on;
   $('tvRules').classList.toggle('hidden', !on);
 });
-socket.on('draw:cancel', () => {
+function cancelTvDraw() {
+  BotSing.preRoll = null;
   stopLastDrawScramble(); resetLastDraw(); Physics.cancel();
   BotSing.planned = null; stopBotAudio(); try { LotoAudio.setDuck(false); } catch (e) {}
   try { window.LotoMascot && window.LotoMascot.endSpeech && window.LotoMascot.endSpeech(false); } catch (e) {}
+}
+socket.on('draw:cancel', cancelTvDraw);
+socket.on('disconnect', () => {
+  if (BotSing.planned?.mode === 'physics') cancelTvDraw();
 });
 socket.on('game:reset', (payload) => {
   stateLoaded = false;
@@ -1949,6 +2081,7 @@ socket.on('game:reset', (payload) => {
   clearWinner();
   resetLastDraw();
   BotSing.planned = null;
+  BotSing.preRoll = null;
   BotSing.lastWaitingSig = '';
   BotSing.lastWinSig = '';
   stopBotAudio();
@@ -1956,12 +2089,25 @@ socket.on('game:reset', (payload) => {
   if (window.LotoMascot && typeof window.LotoMascot.onGameReset === 'function') {
     window.LotoMascot.onGameReset();
   }
-  // Quay lại nhạc chờ sau khi Admin bắt đầu ván mới.
-  if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playWaiting();
+  tvRoundStarted = false;
+  syncTvMusic();
   renderTvPlayers([]);
   Physics.reset(payload && payload.config && payload.config.minNumber || 1,
     payload && payload.config && payload.config.maxNumber || 90);
   scheduleRamble(lastConfigState || { config: payload && payload.config, drawn: [] });
+});
+socket.on('auto:state', ({ running } = {}) => {
+  BotSing.autoRunning = !!running;
+  if (!BotSing.autoRunning) {
+    if (BotSing.preRoll) {
+      const { lastNumber } = BotSing.preRoll;
+      BotSing.preRoll = null;
+      Physics.cancel();
+      if (Number.isInteger(lastNumber)) showLastDraw(lastNumber);
+      else resetLastDraw();
+    }
+    if (BotSing.planned?.continuing) stopBotAudio();
+  }
 });
 socket.on('botSing:state', ({ enabled } = {}) => {
   BotSing.enabled = !!enabled;
@@ -1996,8 +2142,8 @@ socket.on('sfx:state', ({ enabled } = {}) => syncSfxState(enabled));
   const hint = $('tvAudioHint');
   const unlock = () => {
     if (LotoAudio && typeof LotoAudio.unlock === 'function') LotoAudio.unlock();
-    // Trình duyệt cho phép phát sau tương tác đầu tiên; bắt đầu nhạc chờ.
-    if (window.LotoAnnouncer && window.LotoAnnouncer.drum) window.LotoAnnouncer.drum.playWaiting();
+    tvAudioUnlocked = true;
+    syncTvMusic();
     if (hint) hint.classList.add('hidden');
     document.removeEventListener('click', unlock, true);
     document.removeEventListener('keydown', unlock, true);
@@ -2007,3 +2153,7 @@ socket.on('sfx:state', ({ enabled } = {}) => syncSfxState(enabled));
   document.addEventListener('keydown', unlock, { capture: true });
   document.addEventListener('pointerdown', unlock, { capture: true });
 })();
+
+if (tvRun && tvRun === tvConnection?.run && tvConnection.sessionVoice) {
+  startTvSessionVoice({ run: tvRun, socket, playAudioUrl, stopBotAudio });
+}

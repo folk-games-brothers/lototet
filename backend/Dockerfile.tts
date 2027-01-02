@@ -8,7 +8,10 @@ WORKDIR /app
 
 COPY backend/requirements-tts.txt ./requirements-tts.txt
 RUN pip install --no-cache-dir -r requirements-tts.txt
+# VieNeu 3.8.6 relies on Tokenizer.encode, removed in tokenizers 1.x.
+RUN pip install --no-cache-dir tokenizers==0.22.2 && \
+    python -c 'from tokenizers import Tokenizer; assert hasattr(Tokenizer, "encode")' && pip check
 
 COPY backend/tts_service.py ./tts_service.py
 EXPOSE 5001
-CMD ["uvicorn", "tts_service:app", "--host", "0.0.0.0", "--port", "5001"]
+CMD ["uvicorn", "tts_service:app", "--host", "0.0.0.0", "--port", "5001", "--no-access-log"]

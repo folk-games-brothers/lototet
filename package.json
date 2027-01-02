@@ -19,7 +19,7 @@
     "test:menu": "node backend/test/cli.js",
     "test:ui": "node backend/test/ui-server.js",
     "install:backend": "cd backend && npm install",
-    "load-test": "node backend/test/load-test.js"
+    "load-test": "node backend/test/run-load-smoke.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"

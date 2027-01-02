@@ -19,6 +19,7 @@ spec:
         {{- include "loto.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: tts
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: tts
           image: "{{ .Values.tts.image.repository }}:{{ .Values.tts.image.tag }}"
