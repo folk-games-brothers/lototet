@@ -121,16 +121,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22
-      - name: 🔎 Validate media and prepare the isolated project
-        id: prepare
+      - name: ⚙️ Set up the Ubuntu runner environment
         env:
-          LOTO_E2E_VOICE_DIR: ${{ github.workspace }}/voice-data
           LOTO_E2E_RESULTS_DIR: ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}
           LOTO_E2E_STATE_DIR: ${{ runner.temp }}/loto-compose-state-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
@@ -138,9 +130,23 @@ jobs:
           nproc
           free -h
           df -h "$RUNNER_TEMP"
-          bash scripts/compose-e2e.sh prepare
+          docker version --format '{{.Server.Version}}'
+          docker compose version
           printf 'LOTO_E2E_STATE_DIR=%s\nLOTO_E2E_RESULTS_DIR=%s\n' \
             "$LOTO_E2E_STATE_DIR" "$LOTO_E2E_RESULTS_DIR" >>"$GITHUB_ENV"
+      - name: Checkout the selected revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: 🔎 Validate media and prepare the isolated project
+        id: prepare
+        env:
+          LOTO_E2E_VOICE_DIR: ${{ github.workspace }}/voice-data
+        run: bash scripts/compose-e2e.sh prepare
       - name: 🐳 Build Compose images
         run: bash scripts/compose-e2e.sh build
       - name: 🩺 Start services and wait for readiness

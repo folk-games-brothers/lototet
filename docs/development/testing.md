@@ -159,7 +159,7 @@ branch that contains the authorized `voice-data/` library, and enable
 **Run both full Compose rounds**. The job uses the audio from the same Git
 checkout as the application, not GitHub Raw URLs. Missing required media
 fails the preflight before it builds or starts the stack. GitHub shows
-separate steps for preflight, build, readiness, each full round, ledger
+runner setup separately from project preparation, build, readiness, each full round, ledger
 reconciliation, report collection and cleanup. Build/readiness details are
 collapsed into log groups; progress and failures remain visible. All steps
 share one isolated Compose project, and the workflow uploads only structured
