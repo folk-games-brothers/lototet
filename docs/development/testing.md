@@ -140,8 +140,8 @@ dependencies; the harness does not download music or put the voice library in a
 Docker build or a CI artifact. A cold model start can take several
 minutes. Do not run the full stack next to a live game on a constrained host.
 
-The runner executes the two real rounds sequentially: the main split app,
-then the Console BotSing game. Both use the genuine application backend
+The runner executes the two real rounds sequentially: the Console BotSing
+game first, then the main split app. Both use the genuine application backend
 and browser audio, twenty players and fifty locked tickets across the four
 ticket counts. Neither shortens timers, forces draw numbers, uses a
 synthetic audio fixture, or stops after an initial sample of draws.

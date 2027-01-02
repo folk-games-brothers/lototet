@@ -4,6 +4,14 @@ const { numberToVietnamese } = require('../../frontend/js/announcer');
 
 const maxWavBytes = 2 * 1024 * 1024;
 
+class VoiceResponseError extends Error {
+  constructor(reason, upstreamStatus) {
+    super(reason);
+    this.reason = reason;
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
 function configureVoice(dir, url) {
   if (!dir || !url) return null;
   try {
@@ -45,7 +53,11 @@ async function synthesize(tts, text, signal) {
   const upstream = new URL('/tts', tts);
   upstream.searchParams.set('text', text);
   const response = await fetch(upstream, { signal, redirect: 'error' });
-  if (!response.ok || !response.body) throw new Error('TTS unavailable');
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new VoiceResponseError('upstream-http', response.status);
+  }
+  if (!response.body) throw new VoiceResponseError('empty-body', response.status);
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -54,7 +66,7 @@ async function synthesize(tts, text, signal) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxWavBytes) throw new Error('TTS response too large');
+      if (size > maxWavBytes) throw new VoiceResponseError('wav-too-large', response.status);
       chunks.push(value);
     }
   } finally {
@@ -62,9 +74,9 @@ async function synthesize(tts, text, signal) {
   }
   const wave = Buffer.concat(chunks, size);
   if (size <= 44 || wave.toString('ascii', 0, 4) !== 'RIFF' || wave.toString('ascii', 8, 12) !== 'WAVE') {
-    throw new Error('Invalid TTS response');
+    throw new VoiceResponseError('invalid-wav', response.status);
   }
   return wave;
 }
 
-module.exports = { configureVoice, resolveVoiceFile, greetingSpeech, synthesize };
+module.exports = { configureVoice, resolveVoiceFile, greetingSpeech, synthesize, VoiceResponseError };

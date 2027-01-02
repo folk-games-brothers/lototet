@@ -68,10 +68,13 @@ test('voice routes are authenticated and pinned to an enabled realtime session',
   wav.write('RIFF');
   wav.write('WAVE', 8);
   let spoken;
+  let upstreamStatus = 200;
+  let upstreamBody = wav;
   const tts = http.createServer((req, res) => {
     spoken = new URL(req.url, 'http://test.invalid').searchParams.get('text');
+    res.statusCode = upstreamStatus;
     res.setHeader('Content-Type', 'audio/wav');
-    res.end(wav);
+    res.end(upstreamBody);
   });
   tts.listen(0, '127.0.0.1');
   await once(tts, 'listening');
@@ -125,6 +128,22 @@ test('voice routes are authenticated and pinned to an enabled realtime session',
   assert.equal(speech.status, 200);
   assert.deepEqual(Buffer.from(await speech.arrayBuffer()), wav);
   assert.equal(spoken, text);
+  const failureUrl = `/api/tts?run=${id}&text=not-in-the-report`;
+  const invalidBody = Buffer.from('upstream-body-not-in-the-report');
+  upstreamBody = invalidBody;
+  assert.equal((await get(failureUrl)).status, 502);
+  upstreamStatus = 503;
+  assert.equal((await get(failureUrl)).status, 502);
+  const history = await (await get(`/api/report?run=${id}`)).json();
+  const failures = history.filter(event => event.stage === 'voice-failed');
+  assert.deepEqual(failures.map(({ reason, kind, status, upstreamStatus }) => ({
+    reason, kind, status, upstreamStatus,
+  })), [
+    { reason: 'invalid-wav', kind: 'bot', status: 502, upstreamStatus: 200 },
+    { reason: 'upstream-http', kind: 'bot', status: 502, upstreamStatus: 503 },
+  ]);
+  assert.ok(failures.every(event => Number.isInteger(event.elapsedMs) && event.elapsedMs >= 0));
+  assert.doesNotMatch(JSON.stringify(history), /not-in-the-report/);
   assert.equal((await post('/api/stop')).status, 204);
   assert.equal((await get(voiceClip)).status, 404);
 });

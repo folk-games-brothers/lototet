@@ -250,13 +250,18 @@ async function check(summary) {
               ...(Number.isInteger(event.draw) ? { draw: event.draw } : {}),
               ...(typeof event.reason === 'string' &&
                 /^(?:Timeout )?[a-zA-Z][\w:-]{0,80}$/.test(event.reason) ? { reason: event.reason } : {}),
+              ...(event.stage === 'voice-failed' ? {
+                kind: event.kind, status: event.status, upstreamStatus: event.upstreamStatus, elapsedMs: event.elapsedMs,
+              } : {}),
               ...(event.stage === 'done' ? { outcome: event.outcome } : {}),
             })),
             greetingHttp: greetingResponses.map(response => ({ status: response.status, wav: /^audio\/wav\b/i.test(response.type) })),
             greetingRequestFailures,
           };
           summary.diagnostics = diagnostics;
-          console.error('Compose Console diagnostics:', JSON.stringify(diagnostics));
+          console.error(`Compose Console run ${id} failed (report ${diagnostics.reportAvailable ? 'available' : 'unavailable'}):`);
+          for (const { stage, ...detail } of diagnostics.stages) console.error(`  ${stage} ${JSON.stringify(detail)}`);
+          console.error(`  Greeting HTTP: ${JSON.stringify(diagnostics.greetingHttp)}; network failures: ${greetingRequestFailures}`);
           throw error;
         }
       } else {

@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { createInterface } = require('node:readline');
-const { configureVoice, resolveVoiceFile, greetingSpeech, synthesize } = require('./sandbox-voice');
+const { configureVoice, resolveVoiceFile, greetingSpeech, synthesize, VoiceResponseError } = require('./sandbox-voice');
 const frontend = path.resolve(__dirname, '../../frontend');
 
 function child(file, args, env) {
@@ -196,16 +196,29 @@ function createConsole(token, timeoutMs = 60 * 60 * 1000) {
     let disconnected = false;
     function onClose() { disconnected = true; abort(); }
     res.once('close', onClose);
+    const started = performance.now();
+    const deadline = AbortSignal.timeout(12000);
     try {
-      const wave = await synthesize(voice.tts, text,
-        AbortSignal.any([AbortSignal.timeout(12000), request.controller.signal]));
+      const wave = await synthesize(voice.tts, text, AbortSignal.any([deadline, request.controller.signal]));
       if (!disconnected && !request.controller.signal.aborted && active === session && session.port) {
         res.type('audio/wav').send(wave);
       } else if (!disconnected) {
         res.sendStatus(410);
       }
-    } catch {
-      if (!disconnected) res.sendStatus(request.controller.signal.aborted ? 410 : 502);
+    } catch (error) {
+      if (!disconnected) {
+        const status = request.controller.signal.aborted ? 410 : 502;
+        if (status === 502 && active === session) {
+          const responseError = error instanceof VoiceResponseError;
+          publish({
+            stage: 'voice-failed', kind, status,
+            reason: deadline.aborted ? 'synthesis-timeout' : responseError ? error.reason : 'upstream-transport',
+            elapsedMs: Math.round(performance.now() - started),
+            ...(responseError ? { upstreamStatus: error.upstreamStatus } : {}),
+          });
+        }
+        res.sendStatus(status);
+      }
     } finally {
       res.off('close', onClose);
       if (session.speech === request) session.speech = null;
