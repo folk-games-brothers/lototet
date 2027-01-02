@@ -46,7 +46,7 @@ async function observeTvSocket(tv) {
   // Subscribe to the real TV client's Socket.IO traffic without sending anything.
   await tv.exposeFunction('composeLogDrawCount', count => {
     if (Number.isInteger(count) && count >= 1 && count <= 90) {
-      console.log(`[PROGRESS] App: ${count} draws published`);
+      console.log(`🎱 [PROGRESS] App: ${count} draws published`);
     }
   });
   await tv.evaluate(() => {

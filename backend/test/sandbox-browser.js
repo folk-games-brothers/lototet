@@ -16,14 +16,14 @@ async function logComposeProgress(report, signal) {
   let cursor = 0;
   let draws = 0;
   const progress = event => {
-    if (event.stage === 'tv-ready') return '[PASS] Console: session TV registered';
-    if (event.stage === 'greeting-overlap-start') return '[RUN] Console: real VieNeu greetings for arrivals 2 → 3';
-    if (event.stage === 'greeting-overlap-verified') return '[PASS] Console: both arrival groups played in order without overlap';
-    if (event.stage === 'verified') return `[PASS] Console: SQLite confirms ${event.tickets} locked tickets`;
+    if (event.stage === 'tv-ready') return '✅ [PASS] Console: session TV registered';
+    if (event.stage === 'greeting-overlap-start') return '▶️ [RUN] Console: real VieNeu greetings for arrivals 2 → 3';
+    if (event.stage === 'greeting-overlap-verified') return '✅ [PASS] Console: both arrival groups played in order without overlap';
+    if (event.stage === 'verified') return `✅ [PASS] Console: SQLite confirms ${event.tickets} locked tickets`;
     if (event.stage === 'landed' && (++draws === 1 || draws % 5 === 0)) {
-      return `[PROGRESS] Console: ${draws} physical landings`;
+      return `🎱 [PROGRESS] Console: ${draws} physical landings`;
     }
-    if (event.stage === 'settled') return `[PASS] Console: SQLite settlement and payout verified (${event.draws} draws)`;
+    if (event.stage === 'settled') return `✅ [PASS] Console: SQLite settlement and payout verified (${event.draws} draws)`;
     return null;
   };
   while (!signal.aborted) {
@@ -293,7 +293,7 @@ async function check(summary) {
             greetingRequestFailures,
           };
           summary.diagnostics = diagnostics;
-          console.error('[FAIL] Console: full round did not reach a passing settlement');
+          console.error('❌ [FAIL] Console: full round did not reach a passing settlement');
           console.error(`Compose Console run ${id} failed (report ${diagnostics.reportAvailable ? 'available' : 'unavailable'}):`);
           for (const { stage, ...detail } of diagnostics.stages) console.error(`  ${stage} ${JSON.stringify(detail)}`);
           console.error(`  Greeting HTTP: ${JSON.stringify(diagnostics.greetingHttp)}; network failures: ${greetingRequestFailures}`);
@@ -347,10 +347,10 @@ async function check(summary) {
           `Load${player} must really join during the first greeting`);
       }
       if (compose) {
-        console.log('[RUN] Console: verify browser WAV playback and mascot cleanup');
+        console.log('▶️ [RUN] Console: verify browser WAV playback and mascot cleanup');
         verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents });
-        console.log('[PASS] Console: real WAV playback and mascot cleanup confirmed');
-        console.log('[RUN] Console: verify opening playlist, hidden ball and first continuation');
+        console.log('✅ [PASS] Console: real WAV playback and mascot cleanup confirmed');
+        console.log('▶️ [RUN] Console: verify opening playlist, hidden ball and first continuation');
       }
       const first = events.find(e => e.stage === 'rolling');
       const landed = events.find(e => e.stage === 'landed');
@@ -396,7 +396,7 @@ async function check(summary) {
         'the last-number display must keep changing during the continuation');
       const interval = next.at - continuationEnd?.at;
       assert.ok(interval >= -150 && interval < 3000, 'next number starts after the continuation with no nine-second delay');
-      if (compose) console.log('[PASS] Console: opening playlist, hidden ball and first continuation');
+      if (compose) console.log('✅ [PASS] Console: opening playlist, hidden ball and first continuation');
       if (checkMilestone) {
         const fourth = events.filter(e => e.stage === 'result')[3];
         const fifth = events.find(e => e.stage === 'rolling' && e.draw === 5);
@@ -406,9 +406,9 @@ async function check(summary) {
         console.log(`Fourth draw used only ${clips[0].path}.`);
       }
       if (compose) {
-        console.log('[RUN] Console: verify all landings, continuation rules and ledger reconciliation');
+        console.log('▶️ [RUN] Console: verify all landings, continuation rules and ledger reconciliation');
         Object.assign(summary, verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals, preRolls, finish, maygira }));
-        console.log(`[PASS] Console: ${summary.players} players, ${summary.tickets} tickets, ` +
+        console.log(`✅ [PASS] Console: ${summary.players} players, ${summary.tickets} tickets, ` +
           `${summary.draws} draws, ${summary.paid} paid. Milestones: ${JSON.stringify(summary.milestones)}.`);
       } else {
         await stopOwnRun();
@@ -481,6 +481,6 @@ check(summary).catch(error => {
       message = message.replaceAll(secret, '[redacted]');
     }
   }
-  console.error(compose ? `[FAIL] Console: ${message}` : message);
+  console.error(compose ? `❌ [FAIL] Console: ${message}` : message);
   process.exitCode = 1;
 }).finally(() => compose && writeComposeSummary(summary));
