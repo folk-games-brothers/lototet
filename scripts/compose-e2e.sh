@@ -71,10 +71,35 @@ init_output() {
 }
 
 compose() { docker compose --env-file /dev/null -f compose.e2e.yaml --project-name "$COMPOSE_PROJECT_NAME" --profile e2e "$@"; }
+check_topology() {
+  compose config --format json | node -e '
+    const assert = require("node:assert/strict");
+    const { services, networks } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    assert.deepEqual(Object.keys(services).sort(), ["backend", "db", "db-permissions", "frontend", "runner", "test-console", "tts"]);
+    assert.ok(Object.values(services).every(service => !service.ports?.length), "No service may publish a host port");
+    assert.ok(networks.application.internal && networks.database.internal, "Application and data networks must be internal");
+    assert.deepEqual(Object.keys(services.runner.networks), ["application"], "Browser runner must stay off the DB network");
+    assert.ok(services.backend.environment.DB_SERVICE_URL === "http://db:8080", "Backend must use its isolated DB service");
+  '
+}
+
 build_images() {
-  run_check 'Validate the isolated Compose configuration' compose config --quiet
+  run_check 'Validate the isolated Compose topology' check_topology
   # The DB, backend and frontend share the same runtime image.
   run_check 'Build app, Test Console, VieNeu and Chromium images' --group compose build db tts test-console runner
+}
+
+discover_browser_checks() {
+  local image
+  image="$(compose config --images runner)" || return
+  [[ "$image" == "$COMPOSE_PROJECT_NAME-runner" || "$image" == "$COMPOSE_PROJECT_NAME-runner:latest" ]] ||
+    { echo 'Unexpected browser runner image from the isolated project.' >&2; return 1; }
+  docker run --rm --network none \
+    -e LOTO_COMPOSE_E2E=1 -e LOTO_E2E_ADMIN_PASSWORD=discovery-only \
+    --entrypoint bash "$image" -euc '
+      ./node_modules/.bin/playwright test --config playwright.compose.config.js --list
+      node --check backend/test/sandbox-browser.js
+    '
 }
 
 start_stack() {
@@ -161,6 +186,7 @@ load_ci_state() {
 run_phase() {
   case "$1" in
     build) build_images ;;
+    discover) run_check 'Validate browser test discovery without network access' discover_browser_checks ;;
     start) start_stack ;;
     console) run_check 'Test Console: full BotSing round' run_round console ;;
     app) run_check 'Main app: full split-stack BotSing round' run_round app ;;

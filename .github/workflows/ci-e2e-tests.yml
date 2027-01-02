@@ -1,125 +1,102 @@
 name: CI-E2E
 
 on:
-  pull_request:
+  # Metadata only on PR events. Never check out or run PR code with checks: write.
+  pull_request_target:
     branches: [master]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
-      full_compose:
-        description: Run both full Compose rounds with the authorized audio in the selected branch
-        type: boolean
-        default: false
+      pull_request_number:
+        description: Open PR number in this repository (run this workflow from master)
+        type: number
+        required: true
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: ci-e2e-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-e2e-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pull_request_number }}
+  cancel-in-progress: false
 
 jobs:
-  admin-player-tv-happy-path:
-    name: E2E - Admin Player TV Happy Path
+  register-check:
+    name: Register the optional PR check
+    if: |
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+      pull-requests: read
+    concurrency:
+      group: ci-e2e-publish-${{ github.event.pull_request.number || inputs.pull_request_number }}
+      cancel-in-progress: false
+    outputs:
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      check_id: ${{ steps.check.outputs.check_id }}
     steps:
-      - name: Checkout source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - name: Check E2E path scope
-        id: scope
+      - name: Create or reuse the Full Stack check on the PR head
+        id: check
         env:
-          TEST_PATH_FILTERS: |
-            backend/src/**
-            frontend/**
-            e2e/**
-            playwright.config.js
-            package.json
-            package-lock.json
-            backend/package.json
-            backend/package-lock.json
-            .github/workflows/ci-e2e-tests.yml
-        run: node backend/test/ci/should-run-suite.js
-      - name: Set up Node.js 22
-        if: steps.scope.outputs.run == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install E2E dependencies
-        if: steps.scope.outputs.run == 'true'
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          npm ci
-          npm ci --prefix backend
-      - name: Install Chromium
-        if: steps.scope.outputs.run == 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Run Admin-Player-TV happy path
-        if: steps.scope.outputs.run == 'true'
-        run: npm run test:e2e
-      - name: Publish E2E summary
-        if: always()
-        env:
-          JOB_STATUS: ${{ job.status }}
-          SUITE_SKIPPED: ${{ steps.scope.outputs.run == 'false' }}
-        run: node backend/test/publish-test-summary.js "E2E - Admin Player TV Happy Path" test-results/e2e-results.xml
-      - name: Upload E2E report and traces
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: e2e-admin-player-tv-results
-          path: |
-            test-results/
-            playwright-report/
-          if-no-files-found: ignore
-          retention-days: 14
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Expected an open PR number.' >&2; exit 1; }
+          api="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$api/pulls/$PR_NUMBER")
+          sha=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" '
+            select(.state == "open" and .base.ref == $base and .head.repo.full_name == $repo) | .head.sha
+          ' <<<"$pr")
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo 'Expected an open same-repository PR targeting the default branch.' >&2; exit 1; }
 
-  compose-contract:
-    name: Compose stack contract
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Validate topology without starting services
-        env:
-          LOTO_E2E_VOICE_DIR: ${{ github.workspace }}
-          LOTO_E2E_DB_TOKEN: config-check-only
-          LOTO_E2E_CONSOLE_TOKEN: config-check-only
-          LOTO_E2E_ADMIN_PASSWORD: config-check-only
-          LOTO_E2E_ADMIN_SALT: config-check-only
-          LOTO_E2E_ADMIN_HASH: config-check-only
-        run: |
-          set -euo pipefail
-          bash -n scripts/compose-e2e.sh
-          bash -n scripts/compose-e2e-runner.sh
-          docker compose --profile e2e -f compose.e2e.yaml config --format json |
-            jq -e '
-              (.services | keys | sort) == ["backend","db","db-permissions","frontend","runner","test-console","tts"]
-              and all(.services[]; (.ports // [] | length) == 0)
-              and (.networks.database.internal == true and .networks.application.internal == true)
-              and (.services.runner.networks | keys) == ["application"]
-              and .services.backend.environment.DB_SERVICE_URL == "http://db:8080"
-            ' >/dev/null
-      - name: Build runner and discover the browser scenario without a network
-        run: |
-          set -euo pipefail
-          docker build -f backend/Dockerfile.e2e -t loto-e2e-discovery .
-          docker run --rm --network none \
-            -e LOTO_COMPOSE_E2E=1 -e LOTO_E2E_ADMIN_PASSWORD=discovery-only \
-            --entrypoint bash loto-e2e-discovery -euc '
-              ./node_modules/.bin/playwright test --config playwright.compose.config.js --list
-              node --check backend/test/sandbox-browser.js
-            '
+          name='E2E - Full Stack'
+          key="loto-full-e2e:$sha"
+          id=$(gh api --method GET "$api/commits/$sha/check-runs" \
+            -f check_name="$name" -f filter=all -f per_page=100 |
+            jq -r --arg key "$key" '
+              [.check_runs[] | select(.app.slug == "github-actions" and .external_id == $key)] | first | .id // empty
+            ')
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+            if [[ -z "$id" ]]; then
+              completed=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+              jq -n --arg name "$name" --arg sha "$sha" --arg key "$key" --arg completed "$completed" '{
+                name: $name, head_sha: $sha, external_id: $key, status: "completed", conclusion: "skipped",
+                completed_at: $completed,
+                output: {title: "Not run", summary: "Optional. Dispatch CI-E2E from master with this PR number to run both rounds."}
+              }' | gh api --method POST "$api/check-runs" --input - --jq .id
+            fi
+            exit 0
+          fi
+
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          started=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          payload=$(jq -n --arg url "$url" --arg started "$started" '{
+            status: "in_progress", details_url: $url, started_at: $started,
+            output: {title: "Running Full Stack E2E", summary: "Running both Compose rounds for this exact PR commit."}
+          }')
+          if [[ -z "$id" ]]; then
+            id=$(jq --arg name "$name" --arg sha "$sha" --arg key "$key" \
+              '. + {name: $name, head_sha: $sha, external_id: $key}' <<<"$payload" |
+              gh api --method POST "$api/check-runs" --input - --jq .id)
+          else
+            [[ "$id" =~ ^[1-9][0-9]*$ ]]
+            gh api --method PATCH "$api/check-runs/$id" --input - <<<"$payload" >/dev/null
+          fi
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          printf 'head_sha=%s\ncheck_id=%s\n' "$sha" "$id" >>"$GITHUB_OUTPUT"
 
   real-compose-e2e:
-    name: Full Compose E2E with real VieNeu
-    if: github.event_name == 'workflow_dispatch' && inputs.full_compose
-    needs: compose-contract
+    name: Run Full Stack on Ubuntu
+    if: github.event_name == 'workflow_dispatch'
+    needs: register-check
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: read
     steps:
       - name: ⚙️ Set up the Ubuntu runner environment
         env:
@@ -138,6 +115,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ needs.register-check.outputs.head_sha }}
       - name: Set up Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -149,6 +127,8 @@ jobs:
         run: bash scripts/compose-e2e.sh prepare
       - name: 🐳 Build Compose images
         run: bash scripts/compose-e2e.sh build
+      - name: 🧭 Discover browser checks in the built runner
+        run: bash scripts/compose-e2e.sh discover
       - name: 🩺 Start services and wait for readiness
         run: bash scripts/compose-e2e.sh start
       - name: 🎤 Play the full Test Console BotSing round
@@ -175,3 +155,39 @@ jobs:
             ${{ env.LOTO_E2E_RESULTS_DIR }}/*.json
           if-no-files-found: ignore
           retention-days: 7
+
+  publish-check:
+    name: Publish the result on the same PR check
+    if: always() && github.event_name == 'workflow_dispatch' && needs.register-check.outputs.check_id != ''
+    needs: [register-check, real-compose-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    concurrency:
+      group: ci-e2e-publish-${{ inputs.pull_request_number }}
+      cancel-in-progress: false
+    steps:
+      - name: Update the existing check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_ID: ${{ needs.register-check.outputs.check_id }}
+          RESULT: ${{ needs.real-compose-e2e.result }}
+        run: |
+          set -euo pipefail
+          [[ "$CHECK_ID" =~ ^[1-9][0-9]*$ ]]
+          case "$RESULT" in
+            success) title='Passed'; summary='Both full Compose rounds and split SQLite reconciliation passed.' ;;
+            failure) title='Failed'; summary='See the workflow steps and test reports for the failing check.' ;;
+            cancelled) title='Cancelled'; summary='The full run did not finish.' ;;
+            skipped) title='Skipped'; summary='The full run did not start.' ;;
+            *) echo 'Unexpected Full Stack job result.' >&2; exit 1 ;;
+          esac
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          completed=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          jq -n --arg conclusion "$RESULT" --arg title "$title" --arg summary "$summary" \
+            --arg url "$url" --arg completed "$completed" '{
+            status: "completed", conclusion: $conclusion, details_url: $url,
+            completed_at: $completed,
+            output: {title: $title, summary: $summary}
+          }' | gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" --input - --jq '{id, conclusion}'

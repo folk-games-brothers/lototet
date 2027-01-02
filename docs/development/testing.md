@@ -150,23 +150,29 @@ synthetic audio fixture, or stops after an initial sample of draws.
 and failure logs, then removes only its own containers, networks, and
 volumes. Playwright audio checks prove browser playback, not speaker quality.
 
-On PRs, [`CI-E2E`](../../.github/workflows/ci-e2e-tests.yml) keeps the existing
-Playwright job and runs a separate Compose contract job on `ubuntu-latest`.
-The latter validates the topology, builds the runner and checks browser test discovery.
-That job is **not** a full E2E run. To run both full rounds on
-`ubuntu-latest`, choose **Actions → CI-E2E → Run workflow**, select the
-branch that contains the authorized `voice-data/` library, and enable
-**Run both full Compose rounds**. The job uses the audio from the same Git
-checkout as the application, not GitHub Raw URLs. Missing required media
-fails the preflight before it builds or starts the stack. GitHub shows
-runner setup separately from project preparation, build, readiness, each full round, ledger
-reconciliation, report collection and cleanup. Build/readiness details are
+[`CI-E2E`](../../.github/workflows/ci-e2e-tests.yml) runs the full stack
+manually only. For same-repository PRs, it publishes one optional
+**E2E - Full Stack** check per PR head commit. The check is **Skipped**
+until dispatched and is updated in place with the result and a link to
+the run. A new commit starts with a new check; a result from an older
+commit does not overwrite it. The check is not required for merging.
+Frontend regression and Load Smoke remain separate workflows;
+the browser quick suite is still available locally with `npm run test:e2e`.
+
+After this workflow is on `master`, choose **Actions → CI-E2E → Run workflow**,
+select **`master`**, and enter the number of an open PR in this repository.
+The reporting jobs run trusted workflow code without checking out the PR.
+The Ubuntu test job checks out the exact PR head with read-only permissions
+and uses its authorized `voice-data/` directly, not GitHub Raw URLs.
+Missing required media fails the preflight before building or starting services.
+GitHub shows runner setup, project preparation, topology/build checks,
+browser discovery, readiness, each full round, ledger reconciliation,
+report collection and cleanup as separate steps. Build/readiness details are
 collapsed into log groups; progress and failures remain visible. All steps
 share one isolated Compose project, and the workflow uploads only structured
 results.
 Look for `[RUN]`, `[PASS]`, `[FAIL]` and `[PROGRESS]` in the job log for
 individual browser checks, Console milestones and the draw count.
-Regular PR runs and manual runs without that opt-in skip the full job.
 
 Kubernetes readiness behavior, NetworkPolicy, PVC mounting, and Helm rollout
 are still verified separately on `loto-verify`.
