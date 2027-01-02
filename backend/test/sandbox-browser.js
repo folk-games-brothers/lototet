@@ -197,13 +197,18 @@ async function check(summary) {
     }
     if (checkVoice) {
       const greetingResponses = [];
+      let greetingRequestFailures = 0;
+      const isGreeting = url => url.origin === origin && url.pathname === '/api/session-voice/greeting';
       if (compose) tv.on('response', response => {
         const url = new URL(response.url());
-        if (url.origin !== origin || url.pathname !== '/api/session-voice/greeting') return;
+        if (!isGreeting(url)) return;
         greetingResponses.push({
           run: url.searchParams.get('run'), players: url.searchParams.get('players'),
           status: response.status(), type: response.headers()['content-type'],
         });
+      });
+      if (compose) tv.on('requestfailed', request => {
+        if (isGreeting(new URL(request.url()))) greetingRequestFailures++;
       });
       await tv.waitForFunction(() => typeof startTvSessionVoice === 'function' && typeof playAudioUrl === 'function');
       await tv.evaluate(compose => {
@@ -231,7 +236,29 @@ async function check(summary) {
       await tv.locator('.tv-top h1').click();
       assert.equal(await tv.evaluate(() => window.LotoAnnouncer.drum.activeTrack), 'waiting');
       if (compose) {
-        await waitOwnRun('done', 3600000);
+        try {
+          await waitOwnRun('done', 3600000);
+          assert.equal(await page.locator('#status').textContent(), 'passed', 'Compose round must finish passed');
+        } catch (error) {
+          // Keep only the identifiers and status fields needed to debug the owned run.
+          // Do not publish raw Console logs, text, URLs, credentials, or media.
+          const history = await report().catch(() => []);
+          const diagnostics = {
+            reportAvailable: history.length > 0,
+            stages: history.slice(-25).map(event => ({
+              stage: event.stage,
+              ...(Number.isInteger(event.draw) ? { draw: event.draw } : {}),
+              ...(typeof event.reason === 'string' &&
+                /^(?:Timeout )?[a-zA-Z][\w:-]{0,80}$/.test(event.reason) ? { reason: event.reason } : {}),
+              ...(event.stage === 'done' ? { outcome: event.outcome } : {}),
+            })),
+            greetingHttp: greetingResponses.map(response => ({ status: response.status, wav: /^audio\/wav\b/i.test(response.type) })),
+            greetingRequestFailures,
+          };
+          summary.diagnostics = diagnostics;
+          console.error('Compose Console diagnostics:', JSON.stringify(diagnostics));
+          throw error;
+        }
       } else {
         try {
           await Promise.race([greetingRequested, tv.waitForFunction(() => false, null, { timeout: 30000 })]);
@@ -248,7 +275,6 @@ async function check(summary) {
         assert.equal(await tv.locator('#tvMascot.is-speaking').count(), 0, 'mouth stops when greeting ends');
         await waitOwnRun(checkMilestone ? 'draw-5' : 'draw-2', 300000);
       }
-      if (compose) assert.equal(await page.locator('#status').textContent(), 'passed', 'Compose round must finish passed');
       const { playback, mediaEvents, rolls, reveals, preRolls, finish } = await tv.evaluate(() => ({
         playback: window.__sandboxVoice,
         mediaEvents: window.__sandboxMedia,
