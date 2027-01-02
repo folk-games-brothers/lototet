@@ -110,6 +110,35 @@ async function check(summary) {
             };
             sources.set(this, source);
             window.__sandboxMedia.push({ stage: 'play', ...source, ...speech(), at: Date.now() });
+            if (compose && source.path === '/api/session-voice/greeting') {
+              // The app reuses one Audio element. Observe native events in the same
+              // callback as the app, before finishing this clip can queue a new play.
+              this.removeEventListener('playing', observe);
+              this.removeEventListener('ended', observeEnd);
+              const onPlaying = this.onplaying;
+              const onEnded = this.onended;
+              let observedPlaying = false;
+              this.onplaying = function (event) {
+                try {
+                  return onPlaying?.call(this, event);
+                } finally {
+                  if (event.isTrusted && !observedPlaying) {
+                    observedPlaying = true;
+                    window.__sandboxVoice.push({ ...source, ...speech(), at: Date.now() });
+                  }
+                }
+              };
+              this.onended = function (event) {
+                try {
+                  return onEnded?.call(this, event);
+                } finally {
+                  if (event.isTrusted) {
+                    window.__sandboxMedia.push({ stage: 'ended', ...source, ...speech(), at: Date.now() });
+                  }
+                }
+              };
+              return original.apply(this, args);
+            }
             // The greeting Audio element is reused. Keep observations after the
             // app's handlers, which set and clear the mascot for each greeting.
             this.removeEventListener('playing', observe);
@@ -187,6 +216,8 @@ async function check(summary) {
           throw new Error('Console switched to a different run');
         }
         const stage = status.dataset.stage;
+        if (target === 'greeting-overlap-verified' &&
+            document.querySelector('#log').textContent.includes('"stage":"greeting-overlap-verified"')) return true;
         if (stage === 'done') {
           if (target === 'done') return true;
           throw new Error(`Console run ${id} ended before ${target}: ${status.textContent}`);
@@ -271,6 +302,14 @@ async function check(summary) {
         const progressController = new AbortController();
         const progress = logComposeProgress(report, progressController.signal);
         try {
+          console.log('▶️ [RUN] Console: verify browser WAV playback and mascot cleanup');
+          await waitOwnRun('greeting-overlap-verified', 120000);
+          const greetingEvidence = await tv.evaluate(() => ({
+            playback: window.__sandboxVoice,
+            mediaEvents: window.__sandboxMedia,
+          }));
+          verifyComposeGreetings({ id, greetingResponses, ...greetingEvidence });
+          console.log('✅ [PASS] Console: real WAV playback and mascot cleanup confirmed');
           await waitOwnRun('done', 3600000);
           assert.equal(await page.locator('#status').textContent(), 'passed', 'Compose round must finish passed');
         } catch (error) {
@@ -293,7 +332,7 @@ async function check(summary) {
             greetingRequestFailures,
           };
           summary.diagnostics = diagnostics;
-          console.error('❌ [FAIL] Console: full round did not reach a passing settlement');
+          console.error('❌ [FAIL] Console: greeting or full-round verification failed');
           console.error(`Compose Console run ${id} failed (report ${diagnostics.reportAvailable ? 'available' : 'unavailable'}):`);
           for (const { stage, ...detail } of diagnostics.stages) console.error(`  ${stage} ${JSON.stringify(detail)}`);
           console.error(`  Greeting HTTP: ${JSON.stringify(diagnostics.greetingHttp)}; network failures: ${greetingRequestFailures}`);
@@ -347,9 +386,6 @@ async function check(summary) {
           `Load${player} must really join during the first greeting`);
       }
       if (compose) {
-        console.log('▶️ [RUN] Console: verify browser WAV playback and mascot cleanup');
-        verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents });
-        console.log('✅ [PASS] Console: real WAV playback and mascot cleanup confirmed');
         console.log('▶️ [RUN] Console: verify opening playlist, hidden ball and first continuation');
       }
       const first = events.find(e => e.stage === 'rolling');

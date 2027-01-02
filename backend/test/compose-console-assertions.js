@@ -9,9 +9,9 @@ function verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents }
   const playing = playback.filter(event => event.path === greeting);
   const ended = mediaEvents.filter(event => event.path === greeting && event.stage === 'ended');
   for (const [index, group] of [[1, 2], [3, 4, 5]].entries()) {
-    for (const event of [plays[index], playing[index], ended[index]]) {
-      assert.deepEqual(groupOf(event), group, 'the browser must play both overlapping arrival groups to completion');
-      assert.equal(event.run, id, 'greeting media must be scoped to the owned run');
+    for (const [phase, event] of [['requested', plays[index]], ['playing', playing[index]], ['ended', ended[index]]]) {
+      assert.deepEqual(groupOf(event), group, `greeting group ${group.join(',')} must be recorded as ${phase}`);
+      assert.equal(event.run, id, `greeting group ${group.join(',')} ${phase} must belong to the owned run`);
     }
     assert.ok(plays[index].bubbleHidden && !plays[index].mouthSpeaking, 'the mascot must be idle before VieNeu plays');
     assert.ok(!playing[index].bubbleHidden && playing[index].mouthSpeaking, 'the mascot must speak with VieNeu playback');
@@ -21,6 +21,8 @@ function verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents }
       [200, 206].includes(response.status) && /^audio\/wav\b/i.test(response.type)),
       'the owned Console must serve genuine greeting WAV media to Chromium');
   }
+  assert.ok(playing[0].at <= ended[0].at && ended[0].at <= playing[1].at && playing[1].at <= ended[1].at,
+    'both greetings must complete in order without overlapping browser playback');
 }
 
 function verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals, preRolls, finish, maygira }) {
