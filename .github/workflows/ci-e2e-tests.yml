@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: ci-e2e-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   admin-player-tv-happy-path:
@@ -127,23 +127,45 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-      - name: Run both full rounds on an isolated stack
+      - name: 🔎 Validate media and prepare the isolated project
+        id: prepare
         env:
           LOTO_E2E_VOICE_DIR: ${{ github.workspace }}/voice-data
           LOTO_E2E_RESULTS_DIR: ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          LOTO_E2E_STATE_DIR: ${{ runner.temp }}/loto-compose-state-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           nproc
           free -h
           df -h "$RUNNER_TEMP"
-          time bash scripts/compose-e2e.sh
-      - name: Publish structured test results
-        if: always()
+          bash scripts/compose-e2e.sh prepare
+          printf 'LOTO_E2E_STATE_DIR=%s\nLOTO_E2E_RESULTS_DIR=%s\n' \
+            "$LOTO_E2E_STATE_DIR" "$LOTO_E2E_RESULTS_DIR" >>"$GITHUB_ENV"
+      - name: 🐳 Build Compose images
+        run: bash scripts/compose-e2e.sh build
+      - name: 🩺 Start services and wait for readiness
+        run: bash scripts/compose-e2e.sh start
+      - name: 🎤 Play the full Test Console BotSing round
+        run: bash scripts/compose-e2e.sh console
+      - name: 🎱 Play the full main app BotSing round
+        run: bash scripts/compose-e2e.sh app
+      - name: 💰 Reconcile the split SQLite ledger
+        run: bash scripts/compose-e2e.sh ledger
+      - name: 📋 Collect browser reports
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          SAVE_FAILURE_LOGS: ${{ job.status != 'success' }}
+        run: bash scripts/compose-e2e.sh collect "$SAVE_FAILURE_LOGS"
+      - name: 🧹 Clean up the isolated Compose project
+        if: always() && steps.prepare.outcome == 'success'
+        run: bash scripts/compose-e2e.sh cleanup
+      - name: 📦 Publish structured test results
+        if: always() && steps.prepare.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: compose-e2e-results
           path: |
-            ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}/compose-main.xml
-            ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}/*.json
+            ${{ env.LOTO_E2E_RESULTS_DIR }}/compose-main.xml
+            ${{ env.LOTO_E2E_RESULTS_DIR }}/*.json
           if-no-files-found: ignore
           retention-days: 7
