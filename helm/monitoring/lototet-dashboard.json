@@ -8,7 +8,7 @@
   "panels": [
     {
       "type": "stat",
-      "title": "App Up",
+      "title": "App (FE+API) UP",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -23,6 +23,21 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -48,7 +63,7 @@
     },
     {
       "type": "stat",
-      "title": "Socket Connections",
+      "title": "Socket Connections (current)",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -71,7 +86,7 @@
     },
     {
       "type": "stat",
-      "title": "TTS Proxy Errors",
+      "title": "TTS Proxy Errors (5m)",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -133,6 +148,20 @@
       }
     },
     {
+      "type": "text",
+      "title": "Đọc nhanh",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "- **App (FE+API) UP=DOWN**: frontend + backend chết (cùng pod/app)\n- **TTS Proxy Errors**: lỗi gọi TTS\n- **HTTP 5xx / Logs**: xem backend lỗi gì\n- Frontend lỗi JS thường thấy trong browser console; backend lỗi xem panel logs"
+      }
+    },
+    {
       "type": "timeseries",
       "title": "HTTP Requests / sec (by path)",
       "gridPos": {
@@ -151,7 +180,7 @@
     },
     {
       "type": "timeseries",
-      "title": "HTTP 5xx Errors / 5m",
+      "title": "HTTP 5xx / 5m (App errors)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -270,7 +299,7 @@
     },
     {
       "type": "logs",
-      "title": "App Logs (loto namespace)",
+      "title": "App Logs (namespace=loto) - xem lỗi FE/BE/TTS",
       "gridPos": {
         "h": 10,
         "w": 24,

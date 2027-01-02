@@ -1,0 +1,123 @@
+alertmanager: {enabled: false}
+prometheus-node-exporter: {enabled: false}
+prometheus-pushgateway: {enabled: false}
+configmapReload:
+  prometheus:
+    resources:
+      requests: {cpu: 5m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 48Mi}
+server:
+  persistentVolume: {enabled: false}
+  retention: 12h
+  retentionSize: 512MB
+  global:
+    scrape_interval: 30s
+    evaluation_interval: 30s
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "1", memory: 640Mi}
+kube-state-metrics:
+  collectors: [pods, deployments, statefulsets]
+  namespaces: loto,kube-system
+  metricLabelsAllowlist:
+    - pods=[app.kubernetes.io/component]
+    - deployments=[app.kubernetes.io/component]
+    - statefulsets=[app.kubernetes.io/component]
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+scrapeConfigs:
+  kubernetes-api-servers: {enabled: false}
+  kubernetes-nodes: {enabled: false}
+  kubernetes-service-endpoints: {enabled: false}
+  kubernetes-service-endpoints-slow: {enabled: false}
+  kubernetes-services: {enabled: false}
+  kubernetes-pods: {enabled: false}
+  kubernetes-pods-slow: {enabled: false}
+  kubernetes-nodes-cadvisor:
+    metric_relabel_configs:
+      - source_labels: [namespace, __name__]
+        regex: 'loto;container_(cpu_usage_seconds_total|memory_working_set_bytes|oom_events_total)'
+        action: keep
+  kube-state:
+    static_configs:
+      - targets: ['prometheus-kube-state-metrics:8080']
+    metric_relabel_configs:
+      - source_labels: [namespace, deployment, __name__]
+        regex: 'loto;.*;.*|kube-system;headlamp;kube_deployment_(spec_replicas|status_replicas_ready)|;.*;.*'
+        action: keep
+  platform:
+    static_configs:
+      - targets: ['grafana:80', 'loki:3100', 'alloy:12345']
+  loto:
+    fallback_scrape_protocol: PrometheusText0.0.4
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [loto]}
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component, __meta_kubernetes_pod_container_port_number, __meta_kubernetes_pod_phase]
+        regex: '((frontend|backend);3000|db;8080|tts;5001|test-console;3002);Running'
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+        target_label: service
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+    metric_relabel_configs:
+      - source_labels: [status_code]
+        regex: '(.+)'
+        target_label: status
+  probes:
+    scrape_timeout: 15s
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [monitoring]}
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_phase]
+        regex: 'loto-probes;Running'
+        action: keep
+serverFiles:
+  recording_rules.yml:
+    groups:
+      - name: identity
+        rules:
+          - record: loto:pod
+            expr: |
+              max by (namespace, service, pod) (
+                label_replace(kube_pod_labels{namespace="loto",label_app_kubernetes_io_component=~"frontend|backend|db|tts|test-console"},
+                  "service","$1","label_app_kubernetes_io_component","(.+)"))
+          - record: loto:desired
+            expr: |
+              sum by (namespace, service) (label_replace(
+                 (kube_deployment_spec_replicas{namespace="loto"} * on(namespace,deployment) group_left(label_app_kubernetes_io_component) kube_deployment_labels)
+                 or (kube_statefulset_replicas{namespace="loto"} * on(namespace,statefulset) group_left(label_app_kubernetes_io_component) kube_statefulset_labels),
+                "service","$1","label_app_kubernetes_io_component","(.+)"))
+  alerting_rules.yml:
+    groups:
+      - name: monitoring
+        rules:
+          - alert: ScrapeFailed
+            expr: up == 0 or absent(up{job="probes"}) or absent(up{job="kubernetes-nodes-cadvisor"})
+            for: 2m
+          - alert: ServiceTelemetryMissing
+            expr: (loto:desired{namespace="loto"} > 0) unless on(namespace,service) (up{job="loto"} == 1)
+            for: 3m
+          - alert: OperatorPathFailed
+            expr: max by (check) (loto_operator_success) == 0 or absent(loto_operator_success)
+            for: 2m
+          - alert: ServiceHealthFailed
+            expr: |
+              ((max by (namespace, service) (loto_health_success{service!="db"} and on(job,instance) (up{job="probes"} == 1)) == 0)
+                and on(namespace,service) (loto:desired > 0))
+              or max(loto_backend_ready and on(job,instance) (up{job="probes"} == 1)) == 0
+              or max by (namespace,service) (loto_db_ready and on(job,instance) (up{job="loto"} == 1)) == 0
+            for: 2m
+          - alert: GrafanaDatasourceUnavailable
+            expr: max by (datasource) (loto_datasource_success) == 0 or absent(loto_datasource_success)
+            for: 2m
+          - alert: LokiHeartbeatMissing
+            expr: max(loto_log_heartbeat) == 0 or absent(loto_log_heartbeat)
+            for: 3m
+          - alert: PrometheusRuleFailures
+            expr: increase(prometheus_rule_evaluation_failures_total[5m]) > 0
