@@ -18,7 +18,7 @@
             1. Quản trò (Admin):  http://localhost:3000/
             2. Màn hình TV:       http://localhost:3000/tv.html
             3. Người chơi:        http://localhost:3000/play.html
-            4. Test Dashboard:    http://localhost:3001/  (chạy riêng bằng npm run test:ui)
+            4. Test Console:    http://localhost:3002/test-console.html  (cần CONSOLE_TOKEN, chạy riêng bằng npm run test:ui)
           Mỗi dòng có thêm link LAN tương ứng http://<IP-LAN>:3000/...
 
    npm run start:open
@@ -33,8 +33,8 @@
           (server, frontend, audio, concurrency, ...).
 
    npm run test:ui
-       -> Mở Test Dashboard trên trình duyệt: http://localhost:3001/
-          Bấm "▶ CHẠY TEST" để chạy từng nhóm; chọn 20/50/100/1000 bot cho Load Test.
+       -> Mở Test Console trên trình duyệt: http://localhost:3002/test-console.html
+          Đặt CONSOLE_TOKEN trước khi mở; chọn 1–50 người chơi ảo.
 
    npm run test:menu
        -> Mở menu test tương tác trên terminal:
@@ -45,11 +45,10 @@
 
    npm run load-test
        -> Chạy load test mặc định 50 người chơi ảo.
-       -> Tuỳ chọn: npm run load-test -- --players=100
-                   LOAD_TEST_PLAYERS=80 node backend/test/load-test.js
+       -> Tuỳ chọn: npm run load-test -- 20
 
-   Menu Load Test tự kiểm tra cổng 3000: nếu chưa có server thì tự khởi
-   động server tạm, chờ sẵn sàng, chạy xong thì tự tắt server tạm đó.
+   Menu Load Test luôn tạo server loopback và SQLite riêng, không dùng
+   game ở cổng 3000. Dữ liệu tạm được dọn khi chạy xong.
 
 4) SỬ DỤNG
    - Admin: đặt cài đặt ván, bật luật chơi, bot đọc số, âm thanh lồng cầu.

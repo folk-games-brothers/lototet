@@ -1,41 +1,41 @@
-# Loto Tết - Documentation
+> **Overview:** [Project README](../README.md)<br>
+> **Pages:** [Docs index](README.md) · [Architecture](architecture/overview.md) · [Checklist](operations/implementation-checklist.md) · [Local cluster](operations/local-cluster.md) · [Testing](development/testing.md) · [Contributing](development/contributing.md) · [Song selection](audio/README.md) · [Voice pipeline](audio/voice-pipeline.md) · [Roadmap](product/roadmap.md)
 
-Single entry point for project docs. Open this page first, then follow the relevant link.
+# Lô Tô Tết Documentation
 
-## Start Here
+Documentation index and recommended starting point. Use the root
+[`README.md`](../README.md) for project introduction and
+the [local cluster runbook](operations/local-cluster.md) for day-to-day cluster operations.
 
-| Doc | Purpose |
+## Architecture and operations
+
+| Guide | What it covers |
 |---|---|
-| [Project README](../README.md) | Quick run (local/Compose) and project structure |
-| [Optimization Plan](./OPTIMIZATION_README.md) | Finalized infra/design plan (k3d + Helm + SQLite + observability), machine-specific config, flowchart, URLs |
-| [Implementation Checklist](./IMPLEMENTATION_CHECKLIST.md) | Phase-by-phase status board (`DONE/DOING/TODO/BLOCKED`) |
+| [Architecture overview](architecture/overview.md) | Original deployment, isolated split verification, service boundaries, NodePort/ClusterIP, observability and rollback |
+| [Implementation checklist](operations/implementation-checklist.md) | Phase-by-phase verified status and remaining acceptance work |
+| [Local cluster runbook](operations/local-cluster.md) | Start/stop k3d, safe context selection, access checks and implemented service toggles |
 
-## Development & Testing
+## Development and product
 
-| Doc | Purpose |
+| Guide | What it covers |
 |---|---|
-| [Testing Guide](../TESTING.md) | How to run tests and test workflow |
-| [Contributing](../CONTRIBUTING.md) | Contribution workflow/rules |
-| [Roadmap](../ROADMAP.md) | Planned work and direction |
+| [Hướng dẫn nhanh (Tiếng Việt)](development/huong-dan-nhanh.txt) | Setup, server startup and local test commands |
+| [Testing](development/testing.md) | Unit, integration, E2E, load smoke and local test commands |
+| [Contributing](development/contributing.md) | Branch, commit, pull-request, test and rollback expectations |
+| [Roadmap](product/roadmap.md) | Product features and planned work |
 
-## Voice / Audio
+## Audio
 
-| Doc | Purpose |
+| Guide | What it covers |
 |---|---|
-| [Voice Pipeline](../VOICE_PIPELINE.md) | Voice clip generation/processing pipeline |
-| `voice-data/` (local, gitignored) | Local audio assets; do not commit |
+| [Song selection](audio/README.md) | Find and verify lyric cues by rhyme, number, animal association, Sino-Vietnamese reading, aliases or regional pronunciation |
+| [Voice pipeline](audio/voice-pipeline.md) | Existing audio workflow, tools, parameters and known pitfalls |
+| `voice-data/` | Local, Git-ignored audio files; do not commit them |
 
-## Ops / Runtime (current)
-
-| Doc | Purpose |
-|---|---|
-| [Optimization Plan - Access URLs](./OPTIMIZATION_README.md#access-urlshosts-local-k3d) | App/Grafana/Prometheus/Loki/Headlamp URLs |
-| [Optimization Plan - Rollout/Rollback](./OPTIMIZATION_README.md#14-rollout--rollback-checklist) | Preflight/deploy/verify/rollback checklist |
-| [Optimization Plan - Backup/Restore](./OPTIMIZATION_README.md#cutover-procedure-json---sqlite-k3dpvc) | JSON->SQLite cutover + SQLite backup/restore |
-
-## Suggested Reading Order
+## Suggested reading order
 
 1. [Project README](../README.md)
-2. [Optimization Plan](./OPTIMIZATION_README.md)
-3. [Implementation Checklist](./IMPLEMENTATION_CHECKLIST.md)
-4. [Testing Guide](../TESTING.md) (before code changes)
+2. [Local cluster runbook](operations/local-cluster.md) if starting the lab
+3. [Architecture overview](architecture/overview.md)
+4. [Implementation checklist](operations/implementation-checklist.md)
+5. The relevant [testing](development/testing.md), [contributing](development/contributing.md) or [voice](audio/voice-pipeline.md) guide

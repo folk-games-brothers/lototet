@@ -1,3 +1,6 @@
+> **Overview:** [Project README](../../README.md)<br>
+> **Pages:** [Docs index](../README.md) · [Architecture](../architecture/overview.md) · [Checklist](../operations/implementation-checklist.md) · [Local cluster](../operations/local-cluster.md) · [Testing](../development/testing.md) · [Contributing](../development/contributing.md) · [Voice pipeline](../audio/voice-pipeline.md) · [Roadmap](roadmap.md)
+
 # Roadmap - Xổ Lô Tô Tết
 
 ## Current Features
