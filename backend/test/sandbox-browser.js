@@ -5,10 +5,23 @@ const { once } = require('node:events');
 const { createConsole } = require('./ui-server');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
+const { verifyComposeGreetings, verifyComposeRound, writeComposeSummary } = require('./compose-console-assertions');
 
-async function check() {
+const compose = process.env.LOTO_COMPOSE_E2E === '1';
+const verifyCluster = process.argv.includes('--verify-cluster');
+const composeToken = compose ? process.env.LOTO_E2E_CONSOLE_TOKEN : undefined;
+
+async function check(summary) {
   let password, server, origin;
-  if (process.argv.includes('--verify-cluster')) {
+  if (compose) {
+    if (verifyCluster || process.env.FULL_ROUND || ['BATCH_CHECK', 'VOICE_CHECK_FALLBACK',
+      'VOICE_CHECK_MILESTONE'].some(name => process.env[name] === '1')) {
+      throw new Error('Use Compose E2E without legacy browser check flags');
+    }
+    if (!composeToken?.trim()) throw new Error('LOTO_E2E_CONSOLE_TOKEN is required for Compose E2E');
+    password = composeToken;
+    origin = 'http://test-console:3002';
+  } else if (verifyCluster) {
     const binding = execFileSync('docker', ['port', 'k3d-loto-verify-serverlb', '31002/tcp']).toString().trim();
     const node = execFileSync('kubectl', ['--context', 'k3d-loto-verify', 'get', 'nodes', '-o', 'name']).toString().trim();
     if (binding !== '127.0.0.1:3002' || node !== 'node/k3d-loto-verify-server-0') throw new Error('Not the isolated Console');
@@ -26,33 +39,35 @@ async function check() {
   let browser;
   try {
     const checkBatches = process.env.BATCH_CHECK === '1';
-    const checkVoice = process.env.VOICE_CHECK === '1';
+    const checkVoice = compose || process.env.VOICE_CHECK === '1';
     const breakNumberMedia = process.env.VOICE_CHECK_FALLBACK === '1';
     const checkMilestone = process.env.VOICE_CHECK_MILESTONE === '1';
     if (checkVoice && (checkBatches || process.env.FULL_ROUND)) throw new Error('Use one browser check at a time');
     if (breakNumberMedia && (!checkVoice || !server)) throw new Error('The fallback fixture requires a local Voice run');
     if (checkMilestone && (!checkVoice || !server || breakNumberMedia)) throw new Error('The milestone fixture requires a local Voice run');
-    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' });
+    browser = await chromium.launch(compose ? {} : { channel: process.env.CHROME_CHANNEL || 'chrome' });
     const context = await browser.newContext({ httpCredentials: { username: 'console', password, origin } });
     if (checkVoice) {
-      await context.addInitScript(() => {
+      await context.addInitScript(compose => {
         window.__sandboxVoice = [];
         window.__sandboxMedia = [];
         const original = HTMLMediaElement.prototype.play;
         const sources = new WeakMap();
+        const speech = () => ({
+          caption: document.querySelector('#mascotText')?.textContent,
+          bubbleHidden: document.querySelector('#mascotBubble')?.hidden,
+          mouthSpeaking: document.querySelector('#tvMascot')?.classList.contains('is-speaking'),
+        });
         const observeEnd = ({ target }) => {
           const source = sources.get(target);
-          if (source) window.__sandboxMedia.push({ stage: 'ended', ...source, at: Date.now() });
+          if (source) window.__sandboxMedia.push({ stage: 'ended', ...source, ...speech(), at: Date.now() });
         };
         const observe = event => {
           if (!event.target.currentSrc) return;
-          const source = new URL(event.target.currentSrc);
-          const path = source.pathname;
-          if (!path.startsWith('/voice-data/') && !path.startsWith('/api/')) return;
-          const bubble = document.querySelector('#mascotBubble');
+          const url = new URL(event.target.currentSrc);
+          if (!url.pathname.startsWith('/voice-data/') && !url.pathname.startsWith('/api/')) return;
           window.__sandboxVoice.push({
-            path, text: source.searchParams.get('text'), caption: document.querySelector('#mascotText')?.textContent,
-            bubbleHidden: bubble?.hidden, at: Date.now(),
+            ...sources.get(event.target), path: url.pathname, text: url.searchParams.get('text'), ...speech(), at: Date.now(),
             lastBall: document.querySelector('#tvLastBall')?.textContent,
             hiddenLanding: typeof Physics !== 'undefined' && Physics.snapshot().hasHiddenLanding,
           });
@@ -60,15 +75,23 @@ async function check() {
         HTMLMediaElement.prototype.play = function (...args) {
           if (this instanceof HTMLAudioElement && this.src) {
             const url = new URL(this.src);
-            const source = { path: url.pathname, text: url.searchParams.get('text') };
+            const source = {
+              path: url.pathname, text: url.searchParams.get('text'),
+              run: url.searchParams.get('run'), players: url.searchParams.get('players'),
+              drawNumber: compose && typeof BotSing !== 'undefined' ? BotSing.planned?.number : undefined,
+            };
             sources.set(this, source);
-            window.__sandboxMedia.push({ stage: 'play', ...source, at: Date.now() });
+            window.__sandboxMedia.push({ stage: 'play', ...source, ...speech(), at: Date.now() });
+            // The greeting Audio element is reused. Keep observations after the
+            // app's handlers, which set and clear the mascot for each greeting.
+            this.removeEventListener('playing', observe);
+            this.removeEventListener('ended', observeEnd);
             this.addEventListener('playing', observe);
             this.addEventListener('ended', observeEnd);
           }
           return original.apply(this, args);
         };
-      });
+      }, compose);
     }
     await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     if (breakNumberMedia) {
@@ -78,7 +101,7 @@ async function check() {
       });
     }
     let greetingRequested, releaseGreeting;
-    if (checkVoice) {
+    if (checkVoice && !compose) {
       const requested = Promise.withResolvers();
       const release = Promise.withResolvers();
       greetingRequested = requested.promise;
@@ -94,15 +117,32 @@ async function check() {
       });
     }
     const page = await context.newPage();
+    const apiOptions = compose ? { maxRedirects: 0, timeout: 10000 } : {};
+    if (compose) {
+      const status = await context.request.get(`${origin}/api/status`, apiOptions);
+      assert.equal(status.status(), 200, 'Compose Console status must be accessible with the supplied token');
+      const { active, voiceAvailable } = await status.json();
+      assert.equal(active, false, 'Compose Console must be idle');
+      assert.equal(voiceAvailable, true, 'Compose Console must have Voice configured');
+    }
     await page.goto(origin + '/test-console.html');
     const started = await context.request.post(`${origin}/api/run`, {
-      data: { mode: checkVoice ? 'realtime-voice' : 'realtime', players: checkVoice ? 5 : (process.env.FULL_ROUND || checkBatches ? 20 : 4) },
+      ...apiOptions,
+      data: {
+        mode: checkVoice ? 'realtime-voice' : 'realtime',
+        players: compose || process.env.FULL_ROUND || checkBatches ? 20 : (checkVoice ? 5 : 4),
+      },
       timeout: 10000,
     });
     if (started.status() !== 202) throw new Error('Console did not accept a new run');
     const { id } = await started.json();
+    if (compose) {
+      assert.ok(typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(id),
+        'Compose Console must return a run UUID');
+      summary.runId = id;
+    }
     async function report() {
-      const response = await context.request.get(`${origin}/api/report?run=${id}`);
+      const response = await context.request.get(`${origin}/api/report?run=${id}`, apiOptions);
       assert.equal(response.status(), 200, 'the report must belong to the launched run');
       return response.json();
     }
@@ -132,8 +172,7 @@ async function check() {
       assert.equal(await page.locator('#status').textContent(), 'cancelled');
     }
     await waitOwnRun('waiting-tv', 15000);
-    const verifyCluster = process.argv.includes('--verify-cluster');
-    const tvHtml = verifyCluster && context.waitForEvent('response', {
+    const tvHtml = (verifyCluster || compose) && context.waitForEvent('response', {
       predicate: response => response.url() === `${origin}/tv.html?run=${id}` && response.ok(),
       timeout: 15000,
     });
@@ -141,21 +180,35 @@ async function check() {
     await page.locator(`#tv[href="/tv.html?run=${id}"]`).click();
     const tv = await opened;
     tv.on('pageerror', error => console.error(error.name));
-    if (verifyCluster) {
-      assert.equal(execFileSync('docker', ['port', 'k3d-loto-verify-serverlb', '31000/tcp']).toString().trim(),
-        '127.0.0.1:3000');
+    if (verifyCluster || compose) {
+      if (verifyCluster) {
+        assert.equal(execFileSync('docker', ['port', 'k3d-loto-verify-serverlb', '31000/tcp']).toString().trim(),
+          '127.0.0.1:3000');
+      }
+      const mainOrigin = compose ? 'http://frontend:3000' : 'http://127.0.0.1:3000';
       for (const path of ['/tv.html', '/js/tv.js', '/js/mascot.js', '/js/tv-session-voice.js', '/css/tv.css']) {
-        const sandbox = path === '/tv.html' ? await tvHtml : await context.request.get(origin + path);
-        const main = await fetch(`http://127.0.0.1:3000${path}`, { signal: AbortSignal.timeout(5000) });
+        const sandbox = path === '/tv.html' ? await tvHtml : await context.request.get(origin + path, apiOptions);
+        const main = await fetch(mainOrigin + path, {
+          signal: AbortSignal.timeout(5000), redirect: compose ? 'error' : 'follow',
+        });
         assert.ok(sandbox.ok() && main.ok, `TV asset unavailable: ${path}`);
         assert.ok((await sandbox.body()).equals(Buffer.from(await main.arrayBuffer())), `TV assets differ: ${path}`);
       }
     }
     if (checkVoice) {
+      const greetingResponses = [];
+      if (compose) tv.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin !== origin || url.pathname !== '/api/session-voice/greeting') return;
+        greetingResponses.push({
+          run: url.searchParams.get('run'), players: url.searchParams.get('players'),
+          status: response.status(), type: response.headers()['content-type'],
+        });
+      });
       await tv.waitForFunction(() => typeof startTvSessionVoice === 'function' && typeof playAudioUrl === 'function');
-      await tv.evaluate(() => {
+      await tv.evaluate(compose => {
         window.__sandboxReveals = [];
-        window.__sandboxMusicDuringRoll = [];
+        window.__sandboxRolls = [];
         window.__sandboxPreRolls = [];
         const display = document.querySelector('#tvLastBall');
         socket.on('botSing:pre-roll', ({ number }) => window.__sandboxPreRolls.push({
@@ -164,40 +217,57 @@ async function check() {
         new MutationObserver(() => {
           if (BotSing.preRoll && lastDrawScramble !== null) window.__sandboxPreRolls.at(-1)?.digits.push(display.textContent);
         }).observe(display, { childList: true, characterData: true, subtree: true });
-        socket.on('draw:rolling', () => window.__sandboxMusicDuringRoll.push(window.LotoAnnouncer.drum.activeTrack));
+        socket.on('draw:rolling', ({ botSing }) => window.__sandboxRolls.push({
+          at: Date.now(), number: botSing?.number, track: window.LotoAnnouncer.drum.activeTrack,
+        }));
         socket.on('draw:result', ({ number }) => window.__sandboxReveals.push({
           number, lastBall: document.querySelector('#tvLastBall')?.textContent,
           hiddenLanding: Physics.snapshot().hasHiddenLanding,
         }));
-      });
+        if (compose) socket.on('game:limit-reached', ({ winnerCount, prizePerWinner }) => {
+          window.__sandboxFinish = { winnerCount, prizePerWinner, lastBall: display.textContent };
+        });
+      }, compose);
       await tv.locator('.tv-top h1').click();
       assert.equal(await tv.evaluate(() => window.LotoAnnouncer.drum.activeTrack), 'waiting');
-      try {
-        await Promise.race([greetingRequested, tv.waitForFunction(() => false, null, { timeout: 30000 })]);
-        assert.equal(await tv.locator('#mascotBubble.show').count(), 0, 'no bubble before VieNeu audio');
-        assert.equal(await tv.locator('#tvMascot.is-speaking').count(), 0, 'mouth stays idle before VieNeu audio');
-      } finally {
-        releaseGreeting();
+      if (compose) {
+        await waitOwnRun('done', 3600000);
+      } else {
+        try {
+          await Promise.race([greetingRequested, tv.waitForFunction(() => false, null, { timeout: 30000 })]);
+          assert.equal(await tv.locator('#mascotBubble.show').count(), 0, 'no bubble before VieNeu audio');
+          assert.equal(await tv.locator('#tvMascot.is-speaking').count(), 0, 'mouth stays idle before VieNeu audio');
+        } finally {
+          releaseGreeting();
+        }
+        await tv.waitForFunction(() => window.__sandboxVoice.some(e => e.path === '/api/session-voice/greeting'),
+          null, { timeout: 45000 });
+        await tv.locator('#mascotBubble.show').waitFor({ state: 'visible', timeout: 5000 });
+        await tv.locator('#mascotBubble[hidden]').waitFor({ state: 'attached', timeout: 15000 });
+        assert.equal(await tv.locator('#mascotText').textContent(), '');
+        assert.equal(await tv.locator('#tvMascot.is-speaking').count(), 0, 'mouth stops when greeting ends');
+        await waitOwnRun(checkMilestone ? 'draw-5' : 'draw-2', 300000);
       }
-      await tv.waitForFunction(() => window.__sandboxVoice.some(e => e.path === '/api/session-voice/greeting'),
-        null, { timeout: 45000 });
-      await tv.locator('#mascotBubble.show').waitFor({ state: 'visible', timeout: 5000 });
-      await tv.locator('#mascotBubble[hidden]').waitFor({ state: 'attached', timeout: 15000 });
-      assert.equal(await tv.locator('#mascotText').textContent(), '');
-      assert.equal(await tv.locator('#tvMascot.is-speaking').count(), 0, 'mouth stops when greeting ends');
-      await waitOwnRun(checkMilestone ? 'draw-5' : 'draw-2', 300000);
-      const playback = await tv.evaluate(() => window.__sandboxVoice);
-      const mediaEvents = await tv.evaluate(() => window.__sandboxMedia);
-      assert.ok((await tv.evaluate(() => window.__sandboxMusicDuringRoll)).every(track => track === null));
+      if (compose) assert.equal(await page.locator('#status').textContent(), 'passed', 'Compose round must finish passed');
+      const { playback, mediaEvents, rolls, reveals, preRolls, finish } = await tv.evaluate(() => ({
+        playback: window.__sandboxVoice,
+        mediaEvents: window.__sandboxMedia,
+        rolls: window.__sandboxRolls,
+        reveals: window.__sandboxReveals,
+        preRolls: window.__sandboxPreRolls,
+        finish: window.__sandboxFinish,
+      }));
+      assert.ok(rolls.every(roll => roll.track === null));
       assert.ok(!mediaEvents.some(e => e.path.includes('beatloto_playing')));
       const events = await report();
       const verified = events.find(e => e.stage === 'verified');
-      assert.equal(verified.tickets, 11);
-      assert.deepEqual(verified.playersByTicketCount, { 1: 2, 2: 1, 3: 1, 4: 1 });
+      assert.equal(verified?.tickets, compose ? 50 : 11);
+      assert.deepEqual(verified.playersByTicketCount, compose ? { 1: 5, 2: 5, 3: 5, 4: 5 } : { 1: 2, 2: 1, 3: 1, 4: 1 });
       const overlap = events.find(e => e.stage === 'greeting-overlap-verified');
       assert.deepEqual(overlap?.first, [1, 2]);
       assert.deepEqual(overlap?.second, [3, 4, 5]);
-      const greetings = events.filter(e => e.stage === 'greeting-playing' || e.stage === 'greeting-ended');
+      const greetingEvents = events.filter(e => e.stage === 'greeting-playing' || e.stage === 'greeting-ended');
+      const greetings = compose ? greetingEvents.slice(0, 4) : greetingEvents;
       assert.deepEqual(greetings.map(e => [e.stage, [...e.players].sort()]), [
         ['greeting-playing', [1, 2]], ['greeting-ended', [1, 2]],
         ['greeting-playing', [3, 4, 5]], ['greeting-ended', [3, 4, 5]],
@@ -207,6 +277,7 @@ async function check() {
         assert.ok(events.indexOf(greetings[0]) < joinedAt && joinedAt < events.indexOf(greetings[1]),
           `Load${player} must really join during the first greeting`);
       }
+      if (compose) verifyComposeGreetings({ id, greetingResponses, playback, mediaEvents });
       const first = events.find(e => e.stage === 'rolling');
       const landed = events.find(e => e.stage === 'landed');
       assert.equal(landed.number, first.plannedNumber);
@@ -224,7 +295,7 @@ async function check() {
         'intro and planned number audio must play before the result');
       assert.equal(numberAudio.lastBall, '?', 'the LED must still hide the number when the number audio starts');
       assert.equal(numberAudio.hiddenLanding, true, 'the hidden ball must already be in the tray');
-      assert.deepEqual(await tv.evaluate(() => window.__sandboxReveals[0]), {
+      assert.deepEqual(reveals[0], {
         number: first.plannedNumber, lastBall: String(first.plannedNumber).padStart(2, '0'), hiddenLanding: false,
       });
       if (breakNumberMedia) {
@@ -243,7 +314,7 @@ async function check() {
       assert.ok(handoffPlays.length >= 1 && handoffPlays.length <= 3 && handoffPlays.every(e => e.path === maygira));
       const continuationEnd = mediaEvents.findLast(e => e.stage === 'ended' && e.path === maygira &&
         e.at > continuation.at && e.at <= next.at + 100);
-      const preRoll = await tv.evaluate(() => window.__sandboxPreRolls[0]);
+      const preRoll = preRolls[0];
       assert.ok(preRoll?.spinning && preRoll.at >= continuation.at && preRoll.at < continuationEnd?.at,
         'the cage must already spin before the continuation ends');
       assert.equal(preRoll.number, next.plannedNumber, 'pre-roll must reserve the same ball that BotSing will sing');
@@ -259,9 +330,15 @@ async function check() {
         assert.match(clips[0].path, /^\/voice-data\/loto-voice-hatnoitiep-[23]\.mp3$/);
         console.log(`Fourth draw used only ${clips[0].path}.`);
       }
-      await stopOwnRun();
-      const media = breakNumberMedia ? 'VieNeu fallback for' : 'the recording for';
-      console.log(`BotSing verified overlapping 2→3 arrivals and ${media} loto-${first.plannedNumber}; the cage spun during the continuation and the next number started ${interval}ms after it ended.`);
+      if (compose) {
+        Object.assign(summary, verifyComposeRound({ id, events, playback, mediaEvents, rolls, reveals, preRolls, finish, maygira }));
+        console.log(`Compose Runtime + Voice passed: ${summary.players} players, ${summary.tickets} tickets, ` +
+          `${summary.draws} draws, ${summary.paid} paid. Milestones: ${JSON.stringify(summary.milestones)}.`);
+      } else {
+        await stopOwnRun();
+        const media = breakNumberMedia ? 'VieNeu fallback for' : 'the recording for';
+        console.log(`BotSing verified overlapping 2→3 arrivals and ${media} loto-${first.plannedNumber}; the cage spun during the continuation and the next number started ${interval}ms after it ended.`);
+      }
     } else if (process.env.FULL_ROUND) {
       await tv.mouse.click(10, 10);
       await waitOwnRun('done', 3600000);
@@ -318,4 +395,16 @@ async function check() {
     await browser?.close();
   }
 }
-check().catch(error => { console.error(error.message); process.exitCode = 1; });
+
+const summary = { outcome: 'failed' };
+check(summary).catch(error => {
+  summary.outcome = 'failed';
+  let message = error.message;
+  if (composeToken) {
+    for (const secret of [composeToken, Buffer.from(`console:${composeToken}`).toString('base64')]) {
+      message = message.replaceAll(secret, '[redacted]');
+    }
+  }
+  console.error(message);
+  process.exitCode = 1;
+}).finally(() => compose && writeComposeSummary(summary));

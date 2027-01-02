@@ -115,3 +115,53 @@ Preserve the existing required repository checks, require PRs, and continue disa
 ## Coverage limitations
 
 Passing these suites demonstrates only the listed behaviors, not complete application coverage or a numeric reliability guarantee. Browser media start and local voice-asset delivery are covered by the isolated TV check; audible output/autoplay still needs a human check on the target room's display and speakers.
+
+## Standalone Compose E2E
+
+`compose.e2e.yaml` is separate from the normal local `compose.yaml`. It uses
+the split app image and entrypoints (`frontend`, `backend`, SQLite `db`), the
+real VieNeu container, the authenticated Test Console, and a version-matched
+Playwright Chromium container. There is no published port or connection to
+k3d. Every invocation creates a distinct Compose project and private data
+volumes. The test runner cannot reach the DB network; the outer harness
+verifies the split ledger read-only after the browser completes.
+
+```bash
+LOTO_E2E_VOICE_DIR="$PWD/voice-data" bash scripts/compose-e2e.sh
+```
+
+Use a Docker host with sufficient spare RAM and disk for VieNeu, Chromium,
+and their images. `LOTO_E2E_VOICE_DIR` must point to a **local, authorized**
+read-only library with `loto-1/` through `loto-90/`, the four root
+`loto-voice-hatnoitiep-{0,1,2,3}.mp3` clips, and
+`loto-voice-maygira.mp3` (also the local voice reference). The harness fails
+if these are incomplete. Only TTS needs external network access for model
+dependencies; nothing downloads the music or puts the voice library in a
+Docker build, Git, or a CI artifact. A cold model start can take several
+minutes. Do not run the full stack next to a live game on a constrained host.
+
+The runner executes the two real rounds sequentially: the main split app,
+then the Console BotSing game. Both use the genuine application backend
+and browser audio, twenty players and fifty locked tickets across the four
+ticket counts. Neither shortens timers, forces draw numbers, uses a
+synthetic audio fixture, or stops after an initial sample of draws.
+`LOTO_E2E_RESULTS_DIR` can override the report directory; by default it is
+`test-results/<compose-project>/`. The harness collects structured results
+and failure logs, then removes only its own containers, networks, and
+volumes. Playwright audio checks prove browser playback, not speaker quality.
+
+On PRs, `CI - Standalone Compose` automatically validates the Compose topology,
+builds the runner and checks browser test discovery on `ubuntu-latest`.
+That job is **not** a full E2E run; existing unit, smoke,
+and browser checks remain independent. The full CI job can be dispatched
+from the default branch of a private mirror only. Use a trusted, disposable
+Linux runner labeled `loto-e2e-isolated`, with a provisioned local authorized
+library. Configure
+`LOTO_COMPOSE_FULL_ENABLED=true` and `LOTO_E2E_VOICE_DIR` in GitHub's Actions
+variables (the path can be scoped to `isolated-media-e2e`). Do not attach a
+media-bearing runner to this public repository. Until that
+runner is provisioned, use the same standalone command locally; a skipped
+manual job does not count as passing the full E2E suite.
+
+Kubernetes readiness behavior, NetworkPolicy, PVC mounting, and Helm rollout
+are still verified separately on `loto-verify`.

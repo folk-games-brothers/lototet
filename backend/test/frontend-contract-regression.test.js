@@ -264,16 +264,15 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
   assert.match(backendCmd, /npm run start:open/);
   assert.match(rootCmd, /backend\\Chay-May-Chu\.cmd/);
 
-  // CLI tương tác: module có sẵn, mũi tên/số, Enter, stdio inherit, auto start server.
+  // CLI tương tác: module có sẵn, mũi tên/số, Enter và load smoke cô lập.
   assert.match(cli, /require\('node:readline'\)/);
-  assert.match(cli, /require\('node:net'\)/);
   assert.match(cli, /setRawMode\(true\)/);
   assert.match(cli, /key\.name === 'up'/);
   assert.match(cli, /key\.name === 'down'/);
   assert.match(cli, /Nhấn Enter để quay lại menu/);
   assert.match(cli, /stdio: 'inherit'/);
-  assert.match(cli, /portIsOpen\(PORT\)/);
-  assert.match(cli, /tempServer\.kill\('SIGTERM'\)/);
+  assert.match(cli, /runNode\(\[path\.join\(TEST_DIR, 'run-load-smoke\.js'\), players\], ROOT_DIR\)/);
+  assert.doesNotMatch(cli, /portIsOpen|--url|tempServer/);
   assert.match(cli, /Load Test - giả lập phòng đông/);
 
   // Scripts ở cả 2 package.json + hướng dẫn.
