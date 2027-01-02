@@ -9,6 +9,10 @@ module.exports = defineConfig({
   timeout: 65 * 60 * 1000,
   workers: 1,
   retries: 0,
-  reporter: [['list'], ['junit', { outputFile: 'test-results/compose-main.xml' }]],
+  reporter: [
+    ['list'],
+    ['./e2e-compose/checkpoint-reporter.js'],
+    ['junit', { outputFile: 'test-results/compose-main.xml' }],
+  ],
   use: { baseURL: 'http://frontend:3000', browserName: 'chromium', headless: true, trace: 'off', video: 'off' },
 });

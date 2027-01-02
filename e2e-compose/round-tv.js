@@ -44,6 +44,11 @@ async function observeTvMedia(tv) {
 
 async function observeTvSocket(tv) {
   // Subscribe to the real TV client's Socket.IO traffic without sending anything.
+  await tv.exposeFunction('composeLogDrawCount', count => {
+    if (Number.isInteger(count) && count >= 1 && count <= 90) {
+      console.log(`[PROGRESS] App: ${count} draws published`);
+    }
+  });
   await tv.evaluate(() => {
     const incoming = new Set([
       'auto:state', 'auto:stopped', 'botSing:pre-roll', 'draw:rolling', 'draw:error',
@@ -57,6 +62,10 @@ async function observeTvSocket(tv) {
     }
     socket.onAny((name, payload) => {
       if (incoming.has(name)) record(name, payload);
+      const count = payload?.drawn?.length;
+      if (name === 'draw:result' && (count === 1 || count % 5 === 0)) {
+        void window.composeLogDrawCount(count).catch(() => {});
+      }
     });
     socket.onAnyOutgoing((name, payload) => {
       if (outgoing.has(name)) record(name, payload);

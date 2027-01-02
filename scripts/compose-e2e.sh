@@ -69,5 +69,11 @@ compose build db tts test-console runner
 compose up -d --no-build --wait --wait-timeout 900 frontend test-console
 compose run --no-deps --name "$runner" runner 2>&1 | tee "$output/runner.log"
 docker cp "$runner:/e2e/test-results/compose-main-round.json" "$output/compose-main-round.json"
-compose exec -T db node --experimental-sqlite -e "$(cat scripts/compose-e2e-ledger.js)" \
-  <"$output/compose-main-round.json" | tee "$output/split-ledger.json"
+echo '[RUN] App: reconcile browser results with the split SQLite ledger'
+if compose exec -T db node --experimental-sqlite -e "$(cat scripts/compose-e2e-ledger.js)" \
+    <"$output/compose-main-round.json" | tee "$output/split-ledger.json"; then
+  echo '[PASS] App: split SQLite ledger reconciled'
+else
+  echo '[FAIL] App: split SQLite ledger reconciliation' >&2
+  exit 1
+fi

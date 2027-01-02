@@ -322,7 +322,7 @@ test('main Admin, Player and TV settle a full automatic BotSing round', async ({
       await expect(tv.locator('#tvPlayersList .tv-ticket-status.locked')).toHaveCount(playerCount);
     });
 
-    const round = await test.step('Play VieNeu lobby speech and let BotSing automatically settle the round', async () => {
+    await test.step('Play and complete genuine VieNeu lobby speech', async () => {
       await tv.waitForFunction(() => window.composeRound.media.some(clip =>
         clip.path === '/api/tts' && clip.nativePlaying && clip.nativeEnded &&
         clip.speaksRequest && clip.duration > 0) && !BotSing.speaking,
@@ -331,11 +331,14 @@ test('main Admin, Player and TV settle a full automatic BotSing round', async ({
         .filter(clip => clip.path === '/api/tts' && clip.nativePlaying && clip.nativeEnded && clip.speaksRequest)
         .map(clip => clip.url));
       expect(lobbySpeech.some(url => ttsResponses.has(url)), 'TV played a VieNeu WAV response').toBe(true);
+    });
+    const observed = await test.step('Run automatic BotSing until the round settles', async () => {
       await admin.locator('#btnAuto').click();
       await tv.bringToFront();
-      const observed = await awaitRound(tv, roundTimeout - 60_000);
-      return verifyTvRound(observed, voicePool, gameId, rollSeconds * 1000);
+      return awaitRound(tv, roundTimeout - 60_000);
     });
+    const round = await test.step('Verify opening, continuation, physical landings and LED reveals', () =>
+      verifyTvRound(observed, voicePool, gameId, rollSeconds * 1000));
 
     await test.step('Verify KINH, history, prize allocation and payout', async () => {
       const { drawn, finished, ...playback } = round;

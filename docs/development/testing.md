@@ -160,6 +160,8 @@ branch that contains the authorized `voice-data/` library, and enable
 checkout as the application, not GitHub Raw URLs. Missing required media
 fails the preflight before it builds or starts the stack. The job prints
 runner capacity and total harness time and uploads only structured results.
+Look for `[RUN]`, `[PASS]`, `[FAIL]` and `[PROGRESS]` in the job log for
+individual browser checks, Console milestones and the draw count.
 Regular PR runs and manual runs without that opt-in skip the full job.
 
 Kubernetes readiness behavior, NetworkPolicy, PVC mounting, and Helm rollout
