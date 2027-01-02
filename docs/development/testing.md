@@ -136,8 +136,8 @@ read-only library with `loto-1/` through `loto-90/`, the four root
 `loto-voice-hatnoitiep-{0,1,2,3}.mp3` clips, and
 `loto-voice-maygira.mp3` (also the local voice reference). The harness fails
 if these are incomplete. Only TTS needs external network access for model
-dependencies; nothing downloads the music or puts the voice library in a
-Docker build, Git, or a CI artifact. A cold model start can take several
+dependencies; the harness does not download music or put the voice library in a
+Docker build or a CI artifact. A cold model start can take several
 minutes. Do not run the full stack next to a live game on a constrained host.
 
 The runner executes the two real rounds sequentially: the main split app,
@@ -153,16 +153,14 @@ volumes. Playwright audio checks prove browser playback, not speaker quality.
 On PRs, [`CI-E2E`](../../.github/workflows/ci-e2e-tests.yml) keeps the existing
 Playwright job and runs a separate Compose contract job on `ubuntu-latest`.
 The latter validates the topology, builds the runner and checks browser test discovery.
-That job is **not** a full E2E run; existing unit, smoke,
-and browser checks remain independent. The full CI job can be dispatched
-from the default branch of a private mirror only. Use a trusted, disposable
-Linux runner labeled `loto-e2e-isolated`, with a provisioned local authorized
-library. Configure
-`LOTO_COMPOSE_FULL_ENABLED=true` and `LOTO_E2E_VOICE_DIR` in GitHub's Actions
-variables (the path can be scoped to `isolated-media-e2e`). Do not attach a
-media-bearing runner to this public repository. Until that
-runner is provisioned, use the same standalone command locally; a skipped
-manual job does not count as passing the full E2E suite.
+That job is **not** a full E2E run. To run both full rounds on
+`ubuntu-latest`, choose **Actions → CI-E2E → Run workflow**, select the
+branch that contains the authorized `voice-data/` library, and enable
+**Run both full Compose rounds**. The job uses the audio from the same Git
+checkout as the application, not GitHub Raw URLs. Missing required media
+fails the preflight before it builds or starts the stack. The job prints
+runner capacity and total harness time and uploads only structured results.
+Regular PR runs and manual runs without that opt-in skip the full job.
 
 Kubernetes readiness behavior, NetworkPolicy, PVC mounting, and Helm rollout
 are still verified separately on `loto-verify`.
