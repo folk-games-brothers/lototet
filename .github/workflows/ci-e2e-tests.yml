@@ -1,4 +1,4 @@
-name: CI-E2E - Admin Player TV
+name: CI-E2E
 
 on:
   pull_request:
@@ -34,6 +34,7 @@ jobs:
             package-lock.json
             backend/package.json
             backend/package-lock.json
+            .github/workflows/ci-e2e-tests.yml
         run: node backend/test/ci/should-run-suite.js
       - name: Set up Node.js 22
         if: steps.scope.outputs.run == 'true'
@@ -68,3 +69,73 @@ jobs:
             playwright-report/
           if-no-files-found: ignore
           retention-days: 14
+
+  compose-contract:
+    name: Compose stack contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate topology without starting services
+        env:
+          LOTO_E2E_VOICE_DIR: ${{ github.workspace }}
+          LOTO_E2E_DB_TOKEN: config-check-only
+          LOTO_E2E_CONSOLE_TOKEN: config-check-only
+          LOTO_E2E_ADMIN_PASSWORD: config-check-only
+          LOTO_E2E_ADMIN_SALT: config-check-only
+          LOTO_E2E_ADMIN_HASH: config-check-only
+        run: |
+          set -euo pipefail
+          bash -n scripts/compose-e2e.sh
+          bash -n scripts/compose-e2e-runner.sh
+          docker compose --profile e2e -f compose.e2e.yaml config --format json |
+            jq -e '
+              (.services | keys | sort) == ["backend","db","db-permissions","frontend","runner","test-console","tts"]
+              and all(.services[]; (.ports // [] | length) == 0)
+              and (.networks.database.internal == true and .networks.application.internal == true)
+              and (.services.runner.networks | keys) == ["application"]
+              and .services.backend.environment.DB_SERVICE_URL == "http://db:8080"
+            ' >/dev/null
+      - name: Build runner and discover the browser scenario without a network
+        run: |
+          set -euo pipefail
+          docker build -f backend/Dockerfile.e2e -t loto-e2e-discovery .
+          docker run --rm --network none \
+            -e LOTO_COMPOSE_E2E=1 -e LOTO_E2E_ADMIN_PASSWORD=discovery-only \
+            --entrypoint bash loto-e2e-discovery -euc '
+              ./node_modules/.bin/playwright test --config playwright.compose.config.js --list
+              node --check backend/test/sandbox-browser.js
+            '
+
+  real-compose-e2e:
+    name: Full Compose E2E with real VieNeu
+    # Enable only in a private mirror with trusted contributors and a dedicated runner.
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private && github.ref_name == github.event.repository.default_branch && vars.LOTO_COMPOSE_FULL_ENABLED == 'true'
+    needs: compose-contract
+    runs-on: [self-hosted, Linux, loto-e2e-isolated]
+    environment: isolated-media-e2e
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Run both full rounds on an isolated stack
+        env:
+          LOTO_E2E_VOICE_DIR: ${{ vars.LOTO_E2E_VOICE_DIR }}
+          LOTO_E2E_RESULTS_DIR: ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash scripts/compose-e2e.sh
+      - name: Publish structured test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: compose-e2e-results
+          path: |
+            ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}/compose-main.xml
+            ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}/*.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -150,8 +150,9 @@ synthetic audio fixture, or stops after an initial sample of draws.
 and failure logs, then removes only its own containers, networks, and
 volumes. Playwright audio checks prove browser playback, not speaker quality.
 
-On PRs, `CI - Standalone Compose` automatically validates the Compose topology,
-builds the runner and checks browser test discovery on `ubuntu-latest`.
+On PRs, [`CI-E2E`](../../.github/workflows/ci-e2e-tests.yml) keeps the existing
+Playwright job and runs a separate Compose contract job on `ubuntu-latest`.
+The latter validates the topology, builds the runner and checks browser test discovery.
 That job is **not** a full E2E run; existing unit, smoke,
 and browser checks remain independent. The full CI job can be dispatched
 from the default branch of a private mirror only. Use a trusted, disposable
