@@ -1,0 +1,153 @@
+{{- if .Values.split.enabled }}
+{{- if not .Values.persistence.appData.enabled }}{{ fail "Split DB requires a persistent volume" }}{{ end }}
+{{- range $name, $port := dict "frontend" 3000 "backend" 3000 "db" 8080 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "loto.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: {{ ternary "NodePort" "ClusterIP" (eq $name "frontend") }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+      {{- if eq $name "frontend" }}
+      nodePort: {{ $.Values.split.nodePort }}
+      {{- end }}
+  selector:
+    {{- include "loto.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "loto.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "loto.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "loto.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $name }}
+  template:
+    metadata:
+      labels:
+        {{- include "loto.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      {{- if eq $name "backend" }}
+      initContainers:
+        - name: wait-for-db
+          image: "{{ $.Values.app.image.repository }}:{{ $.Values.app.image.tag }}"
+          imagePullPolicy: {{ $.Values.app.image.pullPolicy }}
+          command: ["node", "-e"]
+          args:
+            - |
+              (async () => {
+                for (let i = 0; i < 30; i++) {
+                  const ok = await fetch("http://db:8080/health", {signal: AbortSignal.timeout(1500)})
+                    .then(r => r.ok, () => false);
+                  if (ok) return;
+                  await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+                process.exit(1);
+              })();
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.app.image.repository }}:{{ default $.Values.app.image.tag (get (dict "frontend" $.Values.split.frontendImageTag "backend" $.Values.split.backendImageTag) $name) }}"
+          imagePullPolicy: {{ $.Values.app.image.pullPolicy }}
+          command: ["node", "--experimental-sqlite", "{{ get (dict "frontend" "src/frontend.js" "db" "src/db/service.js" "backend" "server.js") $name }}"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          ports:
+            - { name: http, containerPort: {{ $port }} }
+          env:
+            - { name: PORT, value: "{{ $port }}" }
+            {{- if ne $name "frontend" }}
+            - name: DB_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.split.existingSecret }}, key: DB_TOKEN }
+            {{- end }}
+            {{- if eq $name "backend" }}
+            - { name: DB_SERVICE_URL, value: "http://db:8080" }
+            - { name: DATA_DIR, value: "/tmp" }
+            - { name: LOTO_PUBLIC_HOST, value: {{ $.Values.split.publicHost | quote }} }
+            - { name: TTS_SERVICE_URL, value: "http://tts:5001" }
+            {{- range $key := list "ADMIN_PASSWORD_SALT" "ADMIN_PASSWORD_HASH" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.split.existingSecret }}, key: {{ $key }} }
+            {{- end }}
+            {{- end }}
+            {{- if eq $name "db" }}
+            - { name: DATA_DIR, value: {{ $.Values.persistence.appData.mountPath | quote }} }
+            {{- else }}
+            - { name: VOICE_DATA_DIR, value: "/voice-data" }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: {{ ternary "/ready" "/health" (eq $name "backend") }}, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            {{- get (dict "frontend" $.Values.split.frontendResources "backend" $.Values.app.resources "db" $.Values.split.dbResources) $name | toYaml | nindent 12 }}
+          {{- if eq $name "db" }}
+          volumeMounts:
+            - { name: data, mountPath: {{ $.Values.persistence.appData.mountPath }} }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: {{ include "loto.fullname" $ }}-app-data }
+          {{- else if $.Values.voiceData.enabled }}
+          volumeMounts:
+            - { name: voice-data, mountPath: /voice-data, readOnly: true }
+      volumes:
+        - name: voice-data
+          hostPath: { path: {{ $.Values.voiceData.hostPath | quote }}, type: Directory }
+          {{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/component: db }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/component: backend }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: prometheus }
+      ports:
+        - { port: 8080, protocol: TCP }
+{{- end }}

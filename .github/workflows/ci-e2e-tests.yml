@@ -1,70 +1,239 @@
-name: CI-E2E - Admin Player TV
+name: CI-E2E
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Nightly master'
+      || github.event_name == 'workflow_dispatch' && format('Dispatch {0}', inputs.target_branch || 'master')
+      || format('E2E status for PR #{0}', github.event.pull_request.number) }}
 
 on:
-  pull_request:
+  schedule:
+    # Saturday 05:00 Asia/Ho_Chi_Minh = Friday 22:00 UTC.
+    - cron: '0 22 * * 5'
+  # Metadata only on PR events. Never check out or run PR code with checks: write.
+  pull_request_target:
     branches: [master]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Target Branch (select master as the workflow ref above)'
+        type: string
+        required: true
+        default: master
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: ci-e2e-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-e2e-${{ github.event_name == 'pull_request_target' && 'pr-status' || 'run' }}-${{ github.event.pull_request.head.ref || inputs.target_branch || 'master' }}
+  cancel-in-progress: false
 
 jobs:
-  admin-player-tv-happy-path:
-    name: E2E - Admin Player TV Happy Path
+  register-check:
+    name: Resolve test revision and optional PR check
+    if: |
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') &&
+       github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: ci-e2e-publish-${{ github.event.pull_request.head.ref || inputs.target_branch || 'master' }}
+      cancel-in-progress: false
+    outputs:
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      check_id: ${{ steps.check.outputs.check_id }}
     steps:
-      - name: Checkout source
+      - name: Pin the test commit and resolve any matching PR
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          branch="${TARGET_BRANCH:-$DEFAULT_BRANCH}"
+          sha=''
+          case "$GITHUB_EVENT_NAME" in
+            pull_request_target)
+              [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid PR number.' >&2; exit 1; }
+              pr=$(gh api "$api/pulls/$PR_NUMBER")
+              sha=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" '
+                select(.state == "open" and .base.ref == $base and .head.repo.full_name == $repo) | .head.sha
+              ' <<<"$pr")
+              [[ -n "$sha" ]] || { echo 'PR is no longer eligible for the optional check.'; exit 0; }
+              ;;
+            schedule)
+              branch="$DEFAULT_BRANCH"
+              sha="$GITHUB_SHA"
+              PR_NUMBER=''
+              ;;
+            workflow_dispatch)
+              git check-ref-format "refs/heads/$branch" || { echo 'Target Branch must be a valid branch name.' >&2; exit 1; }
+              encoded=$(jq -nr --arg branch "$branch" '$branch | @uri')
+              sha=$(gh api "$api/branches/$encoded" | jq -r --arg branch "$branch" 'select(.name == $branch) | .commit.sha')
+              PR_NUMBER=''
+              if [[ "$branch" != "$DEFAULT_BRANCH" ]]; then
+                PR_NUMBER=$(gh api --method GET "$api/pulls" \
+                  -f state=open -f base="$DEFAULT_BRANCH" -f head="$GITHUB_REPOSITORY_OWNER:$branch" |
+                  jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" --arg sha "$sha" '
+                    [.[] | select(.head.repo.full_name == $repo and .head.ref == $branch and .head.sha == $sha)]
+                    | first | .number // empty
+                  ')
+              fi
+              ;;
+            *) echo 'Unsupported CI-E2E trigger.' >&2; exit 1 ;;
+          esac
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo 'Could not resolve the target branch to a commit.' >&2; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" != pull_request_target ]]; then
+            printf 'head_sha=%s\n' "$sha" >>"$GITHUB_OUTPUT"
+            printf 'Testing %s at %s\n' "$branch" "$sha"
+            if [[ -z "$PR_NUMBER" ]]; then
+              echo 'No PR check to update. Results will be available in GitHub Actions only.'
+              exit 0
+            fi
+          fi
+
+          name='E2E - Full Stack'
+          key="loto-full-e2e:$sha"
+          id=$(gh api --method GET "$api/commits/$sha/check-runs" \
+            -f check_name="$name" -f filter=all -f per_page=100 |
+            jq -r --arg key "$key" '
+              [.check_runs[] | select(.app.slug == "github-actions" and .external_id == $key)] | first | .id // empty
+            ')
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+            if [[ -z "$id" ]]; then
+              completed=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+              jq -n --arg name "$name" --arg sha "$sha" --arg key "$key" --arg completed "$completed" '{
+                name: $name, head_sha: $sha, external_id: $key, status: "completed", conclusion: "skipped",
+                completed_at: $completed,
+                output: {title: "Not run", summary: "Optional. Dispatch CI-E2E from master and enter the head branch of this PR as Target Branch."}
+              }' | gh api --method POST "$api/check-runs" --input - --jq .id
+            fi
+            exit 0
+          fi
+
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          started=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          payload=$(jq -n --arg url "$url" --arg started "$started" '{
+            status: "in_progress", details_url: $url, started_at: $started,
+            output: {title: "Running Full Stack E2E", summary: "Running both Compose rounds for this exact PR commit."}
+          }')
+          if [[ -z "$id" ]]; then
+            id=$(jq --arg name "$name" --arg sha "$sha" --arg key "$key" \
+              '. + {name: $name, head_sha: $sha, external_id: $key}' <<<"$payload" |
+              gh api --method POST "$api/check-runs" --input - --jq .id)
+          else
+            [[ "$id" =~ ^[1-9][0-9]*$ ]]
+            gh api --method PATCH "$api/check-runs/$id" --input - <<<"$payload" >/dev/null
+          fi
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          printf 'check_id=%s\n' "$id" >>"$GITHUB_OUTPUT"
+
+  real-compose-e2e:
+    name: Run Full Stack on Ubuntu
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: register-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: ⚙️ Set up the Ubuntu runner environment
+        env:
+          LOTO_E2E_RESULTS_DIR: ${{ runner.temp }}/loto-compose-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          LOTO_E2E_STATE_DIR: ${{ runner.temp }}/loto-compose-state-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          nproc
+          free -h
+          df -h "$RUNNER_TEMP"
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+          printf 'LOTO_E2E_STATE_DIR=%s\nLOTO_E2E_RESULTS_DIR=%s\n' \
+            "$LOTO_E2E_STATE_DIR" "$LOTO_E2E_RESULTS_DIR" >>"$GITHUB_ENV"
+      - name: Checkout the selected revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 0
-      - name: Check E2E path scope
-        id: scope
-        env:
-          TEST_PATH_FILTERS: |
-            backend/src/**
-            frontend/**
-            e2e/**
-            playwright.config.js
-            package.json
-            package-lock.json
-            backend/package.json
-            backend/package-lock.json
-        run: node backend/test/ci/should-run-suite.js
+          persist-credentials: false
+          ref: ${{ needs.register-check.outputs.head_sha }}
       - name: Set up Node.js 22
-        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-          cache: npm
-      - name: Install E2E dependencies
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          npm ci
-          npm ci --prefix backend
-      - name: Install Chromium
-        if: steps.scope.outputs.run == 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Run Admin-Player-TV happy path
-        if: steps.scope.outputs.run == 'true'
-        run: npm run test:e2e
-      - name: Publish E2E summary
-        if: always()
+      - name: 🔎 Validate media and prepare the isolated project
+        id: prepare
         env:
-          JOB_STATUS: ${{ job.status }}
-          SUITE_SKIPPED: ${{ steps.scope.outputs.run == 'false' }}
-        run: node backend/test/publish-test-summary.js "E2E - Admin Player TV Happy Path" test-results/e2e-results.xml
-      - name: Upload E2E report and traces
-        if: always()
+          LOTO_E2E_VOICE_DIR: ${{ github.workspace }}/voice-data
+        run: bash scripts/compose-e2e.sh prepare
+      - name: 🐳 Build Compose images
+        run: bash scripts/compose-e2e.sh build
+      - name: 🧭 Discover browser checks in the built runner
+        run: bash scripts/compose-e2e.sh discover
+      - name: 🩺 Start services and wait for readiness
+        run: bash scripts/compose-e2e.sh start
+      - name: 🎤 Play the full Test Console BotSing round
+        run: bash scripts/compose-e2e.sh console
+      - name: 🎱 Play the full main app BotSing round
+        run: bash scripts/compose-e2e.sh app
+      - name: 💰 Reconcile the split SQLite ledger
+        run: bash scripts/compose-e2e.sh ledger
+      - name: 📋 Collect browser reports
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          SAVE_FAILURE_LOGS: ${{ job.status != 'success' }}
+        run: bash scripts/compose-e2e.sh collect "$SAVE_FAILURE_LOGS"
+      - name: 🧹 Clean up the isolated Compose project
+        if: always() && steps.prepare.outcome == 'success'
+        run: bash scripts/compose-e2e.sh cleanup
+      - name: 📦 Publish structured test results
+        if: always() && steps.prepare.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: e2e-admin-player-tv-results
+          name: compose-e2e-results
           path: |
-            test-results/
-            playwright-report/
+            ${{ env.LOTO_E2E_RESULTS_DIR }}/compose-main.xml
+            ${{ env.LOTO_E2E_RESULTS_DIR }}/*.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
+
+  publish-check:
+    name: Publish the result on the same PR check
+    if: always() && github.event_name == 'workflow_dispatch' && needs.register-check.outputs.check_id != ''
+    needs: [register-check, real-compose-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    concurrency:
+      group: ci-e2e-publish-${{ inputs.target_branch || 'master' }}
+      cancel-in-progress: false
+    steps:
+      - name: Update the existing check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_ID: ${{ needs.register-check.outputs.check_id }}
+          RESULT: ${{ needs.real-compose-e2e.result }}
+        run: |
+          set -euo pipefail
+          [[ "$CHECK_ID" =~ ^[1-9][0-9]*$ ]]
+          case "$RESULT" in
+            success) title='Passed'; summary='Both full Compose rounds and split SQLite reconciliation passed.' ;;
+            failure) title='Failed'; summary='See the workflow steps and test reports for the failing check.' ;;
+            cancelled) title='Cancelled'; summary='The full run did not finish.' ;;
+            skipped) title='Skipped'; summary='The full run did not start.' ;;
+            *) echo 'Unexpected Full Stack job result.' >&2; exit 1 ;;
+          esac
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          completed=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          jq -n --arg conclusion "$RESULT" --arg title "$title" --arg summary "$summary" \
+            --arg url "$url" --arg completed "$completed" '{
+            status: "completed", conclusion: $conclusion, details_url: $url,
+            completed_at: $completed,
+            output: {title: $title, summary: $summary}
+          }' | gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" --input - --jq '{id, conclusion}'

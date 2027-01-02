@@ -1,0 +1,5 @@
+apiVersion: v2
+name: test-console
+description: Isolated Lô Tô Tết Test Console
+type: application
+version: 0.1.0

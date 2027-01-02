@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { io } = require('../backend/node_modules/socket.io-client');
+const password = process.env.LOTO_VERIFY_CLUSTER === '1' ? process.env.LOTO_VERIFY_PASSWORD : 'e2e-only-password';
 
 function socketEvent(socket, eventName, predicate = () => true, timeout = 10000) {
   return new Promise((resolve, reject) => {
@@ -21,7 +22,7 @@ async function connectAdmin(baseURL) {
   const socket = io(baseURL, { reconnection: false, timeout: 5000 });
   await socketEvent(socket, 'connect');
   const authenticated = socketEvent(socket, 'admin:authenticated');
-  socket.emit('admin:login', { password: 'e2e-only-password' });
+  socket.emit('admin:login', { password });
   await authenticated;
   socket.emit('host:register');
   return socket;
@@ -31,7 +32,7 @@ test('admin, player and TV complete a ticket-to-KINH-to-payout flow', async ({ b
   const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
   await admin.goto('/');
-  await admin.locator('#adminPassword').fill('e2e-only-password');
+  await admin.locator('#adminPassword').fill(password);
   await admin.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(admin.locator('.app')).not.toHaveClass(/hidden/);
 
@@ -43,6 +44,15 @@ test('admin, player and TV complete a ticket-to-KINH-to-payout flow', async ({ b
 
   const adminControl = await connectAdmin(baseURL);
   try {
+    if (process.env.LOTO_VERIFY_CLUSTER === '1') {
+      const reset = socketEvent(adminControl, 'game:reset');
+      adminControl.emit('game:new');
+      await reset;
+      // Manual KIN regression is intentionally deterministic and does not wait
+      // on spoken audio; TV playback is exercised separately in verify-round.
+      adminControl.emit('bot:state', { enabled: false });
+      adminControl.emit('botSing:state', { enabled: false });
+    }
     const configured = socketEvent(adminControl, 'host:state', (state) =>
       state.config?.maxWinners === 1 && state.config?.betPerTicket === 1000);
     adminControl.emit('config:update', {
@@ -81,8 +91,10 @@ test('admin, player and TV complete a ticket-to-KINH-to-payout flow', async ({ b
 
     for (const number of drawNumbers) {
       const result = socketEvent(adminControl, 'draw:result', (payload) => payload.number === number);
+      const failed = socketEvent(adminControl, 'draw:error', () => true, 30000)
+        .then(({ message }) => { throw new Error(`Draw rejected: ${message}`); });
       adminControl.emit('draw:request', { manual: number });
-      await result;
+      await Promise.race([result, failed]);
     }
 
     await expect(player.locator('.loto-row.row-kinh')).toHaveCount(1, { timeout: 15000 });

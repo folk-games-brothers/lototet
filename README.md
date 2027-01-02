@@ -20,6 +20,21 @@ Open:
 - Host: http://localhost:3000
 - TV: http://localhost:3000/tv.html
 
+## Documentation
+
+This README is the documentation overview. Every documentation page links
+back here and includes the same subpage menu at the top.
+
+- [Documentation index](./docs/README.md)
+- [Architecture overview](./docs/architecture/overview.md)
+- [Implementation checklist](./docs/operations/implementation-checklist.md)
+- [Local cluster runbook](./docs/operations/local-cluster.md)
+- [Hướng dẫn nhanh (Tiếng Việt)](./docs/development/huong-dan-nhanh.txt)
+- [Testing](./docs/development/testing.md)
+- [Contributing](./docs/development/contributing.md)
+- [Voice pipeline](./docs/audio/voice-pipeline.md)
+- [Product roadmap](./docs/product/roadmap.md)
+
 ## Run with VieNeu voice (Docker Compose)
 
 Requirements: Docker with the Compose plugin. Start both services with:

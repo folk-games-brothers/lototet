@@ -1,0 +1,72 @@
+{{- if not (has (toString .Values.replicaCount) (list "0" "1")) }}
+{{- fail "replicaCount must be 0 or 1" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: loto-headlamp-runtime
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headlamp
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: headlamp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: headlamp
+    spec:
+      serviceAccountName: loto-headlamp-runtime
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: headlamp
+          image: {{ .Values.image | quote }}
+          args: ["-in-cluster"]
+          ports:
+            - name: http
+              containerPort: 4466
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: XDG_CONFIG_HOME, value: /tmp/.config}
+            - {name: XDG_CACHE_HOME, value: /tmp/.cache}
+            - {name: XDG_DATA_HOME, value: /tmp/.local/share}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 20
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headlamp
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/instance: headlamp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 31466

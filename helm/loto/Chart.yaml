@@ -1,0 +1,6 @@
+apiVersion: v2
+name: loto
+description: Loto Tet app (app + tts) for local k3d lab
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

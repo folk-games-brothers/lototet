@@ -1,0 +1,53 @@
+{{- if .Values.persistence.ttsCache.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "loto.fullname" . }}-tts-cache
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.persistence.ttsCache.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.ttsCache.size }}
+  {{- if .Values.persistence.ttsCache.storageClassName }}
+  storageClassName: {{ .Values.persistence.ttsCache.storageClassName }}
+  {{- end }}
+---
+{{- end }}
+{{- if .Values.persistence.ttsModels.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "loto.fullname" . }}-tts-models
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.persistence.ttsModels.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.ttsModels.size }}
+  {{- if .Values.persistence.ttsModels.storageClassName }}
+  storageClassName: {{ .Values.persistence.ttsModels.storageClassName }}
+  {{- end }}
+---
+{{- end }}
+{{- if .Values.persistence.ttsVoices.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "loto.fullname" . }}-tts-voices
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.persistence.ttsVoices.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.ttsVoices.size }}
+  {{- if .Values.persistence.ttsVoices.storageClassName }}
+  storageClassName: {{ .Values.persistence.ttsVoices.storageClassName }}
+  {{- end }}
+{{- end }}

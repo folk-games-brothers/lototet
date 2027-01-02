@@ -23,6 +23,82 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+/* ---------------- Metrics (Prometheus text) ---------------- */
+const metrics = {
+  startedAt: Date.now(),
+  httpRequestsTotal: new Map(), // key: method|path|status
+  httpRequestDurationMsSum: 0,
+  httpRequestDurationCount: 0,
+  httpErrorsTotal: 0,
+  socketConnectionsCurrent: 0,
+  socketConnectionsTotal: 0,
+  gameDrawTotal: 0,
+  ttsProxyRequestsTotal: 0,
+  ttsProxyErrorsTotal: 0,
+};
+function metricsKey(method, routePath, status) {
+  return `${method}|${routePath}|${status}`;
+}
+app.use((req, res, next) => {
+  const start = process.hrtime.bigint();
+  res.on('finish', () => {
+    const durMs = Number(process.hrtime.bigint() - start) / 1e6;
+    metrics.httpRequestDurationMsSum += durMs;
+    metrics.httpRequestDurationCount += 1;
+    const routePath = req.route?.path || (req.path.startsWith('/voice-data/') ? '/voice-data' : 'other');
+    if (!['/metrics', '/health', '/ready'].includes(routePath)) {
+      console.info(JSON.stringify({ method: req.method, path: routePath, status: res.statusCode }));
+    }
+    const key = metricsKey(req.method || 'GET', routePath, res.statusCode || 0);
+    metrics.httpRequestsTotal.set(key, (metrics.httpRequestsTotal.get(key) || 0) + 1);
+    if ((res.statusCode || 0) >= 500) metrics.httpErrorsTotal += 1;
+  });
+  next();
+});
+
+app.get('/metrics', (_req, res) => {
+  const uptimeSec = (Date.now() - metrics.startedAt) / 1000;
+  const lines = [];
+  lines.push('# HELP loto_up App is up');
+  lines.push('# TYPE loto_up gauge');
+  lines.push('loto_up 1');
+  lines.push('# HELP process_uptime_seconds Process uptime in seconds');
+  lines.push('# TYPE process_uptime_seconds gauge');
+  lines.push(`process_uptime_seconds ${uptimeSec.toFixed(3)}`);
+  lines.push('# HELP loto_http_requests_total Total HTTP requests');
+  lines.push('# TYPE loto_http_requests_total counter');
+  for (const [k, v] of metrics.httpRequestsTotal.entries()) {
+    const [method, pathLabel, status] = k.split('|');
+    lines.push(`loto_http_requests_total{method="${method}",path="${pathLabel}",status="${status}"} ${v}`);
+  }
+  lines.push('# HELP loto_http_request_duration_ms_sum Total HTTP request duration ms');
+  lines.push('# TYPE loto_http_request_duration_ms_sum counter');
+  lines.push(`loto_http_request_duration_ms_sum ${metrics.httpRequestDurationMsSum.toFixed(3)}`);
+  lines.push('# HELP loto_http_request_duration_ms_count Total HTTP request count');
+  lines.push('# TYPE loto_http_request_duration_ms_count counter');
+  lines.push(`loto_http_request_duration_ms_count ${metrics.httpRequestDurationCount}`);
+  lines.push('# HELP loto_http_errors_total Total HTTP 5xx responses');
+  lines.push('# TYPE loto_http_errors_total counter');
+  lines.push(`loto_http_errors_total ${metrics.httpErrorsTotal}`);
+  lines.push('# HELP loto_socket_connections_current Current socket connections');
+  lines.push('# TYPE loto_socket_connections_current gauge');
+  lines.push(`loto_socket_connections_current ${metrics.socketConnectionsCurrent}`);
+  lines.push('# HELP loto_socket_connections_total Total socket connections');
+  lines.push('# TYPE loto_socket_connections_total counter');
+  lines.push(`loto_socket_connections_total ${metrics.socketConnectionsTotal}`);
+  lines.push('# HELP loto_game_draw_total Total draw actions');
+  lines.push('# TYPE loto_game_draw_total counter');
+  lines.push(`loto_game_draw_total ${metrics.gameDrawTotal}`);
+  lines.push('# HELP loto_tts_proxy_requests_total Total TTS proxy requests');
+  lines.push('# TYPE loto_tts_proxy_requests_total counter');
+  lines.push(`loto_tts_proxy_requests_total ${metrics.ttsProxyRequestsTotal}`);
+  lines.push('# HELP loto_tts_proxy_errors_total Total TTS proxy errors');
+  lines.push('# TYPE loto_tts_proxy_errors_total counter');
+  lines.push(`loto_tts_proxy_errors_total ${metrics.ttsProxyErrorsTotal}`);
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+  res.send(lines.join('\n') + '\n');
+});
+
 const PORT = process.env.PORT || 3000;
 // Replace this derived value before any public deployment.
 const ADMIN_PASSWORD_SALT = process.env.ADMIN_PASSWORD_SALT || 'loto-tet-admin-v1';
@@ -30,11 +106,20 @@ const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH ||
   'eda684c6fce2ec211dac0118fa995de83dfc91a3579e8e98ecab750c07b5707e';
 const ADMIN_LOGIN_FAILURES = new Map();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'loto.db');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const STATE_FILE = path.join(DATA_DIR, 'game-state.json');
 const FINANCE_FILE = path.join(DATA_DIR, 'finance.json');
 const VOICE_DATA_DIR = process.env.VOICE_DATA_DIR || path.join(__dirname, '..', '..', 'voice-data');
+const { continuationTimeoutMs, botSingRevealTimeoutMs, openingPlaylist, continuationPlaylist } =
+  require('./botsing-continuation');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const { SqliteStore } = require('./db/sqlite-store');
+const store = process.env.DB_SERVICE_URL
+  ? new (require('./db/remote-store').RemoteStore)()
+  : new SqliteStore({ dataDir: DATA_DIR, dbPath: DB_PATH });
+store.open();
 
 /* ---------------- Tiện ích ---------------- */
 function readJSON(file, fallback) {
@@ -84,6 +169,9 @@ function makeId() {
 function isAudioFile(name) {
   return /\.(mp3|wav|m4a|ogg)$/i.test(String(name || ''));
 }
+function hasVoiceFile(file) {
+  try { return fs.statSync(path.join(VOICE_DATA_DIR, file)).isFile(); } catch { return false; }
+}
 function listVoicePool() {
   const numbers = [];
   const byNumber = {};
@@ -107,6 +195,9 @@ function listVoicePool() {
     }
   } catch (e) { /* voice-data missing is ok */ }
   numbers.sort((a, b) => a - b);
+  if (!singVoice && fs.existsSync(path.join(VOICE_DATA_DIR, 'loto-voice-hatnoitiep-1.mp3'))) {
+    singVoice = '/voice-data/loto-voice-hatnoitiep-1.mp3';
+  }
   return { numbers, byNumber, singVoice };
 }
 function pickVoiceFile(number) {
@@ -198,7 +289,7 @@ function freshGame(config) {
   return g;
 }
 
-let game = readJSON(STATE_FILE, null);
+let game = store.loadGameState();
 if (!game || !game.config || !Array.isArray(game.drawn) || !Array.isArray(game.tickets)) {
   game = freshGame();
 }
@@ -208,7 +299,7 @@ if (!Array.isArray(game.topWinners)) game.topWinners = [];
 if (!game.payments || typeof game.payments !== 'object') game.payments = {};
 if (typeof game.maxWinnersReached !== 'boolean') game.maxWinnersReached = false;
 if (typeof game.settled !== 'boolean') game.settled = false;
-let finances = readJSON(FINANCE_FILE, {});
+let finances = store.loadFinances();
 
 // Đang trong lượt quay số (chưa chốt kết quả)
 let rolling = false;
@@ -225,6 +316,7 @@ let botEnabled = true;
 let sfxEnabled = true;
 let botSingLoto = true;
 let botSpeaking = false;
+const botSpeakingSockets = new Set();
 let announcerStyleIndex = 0;
 let showRules = false;
 let leaderboardVisible = false;
@@ -255,7 +347,7 @@ function uniquePlayerName(base, ignorePlayerId) {
 function financeKey(name) {
   return String(name || '').trim().toLocaleLowerCase('vi');
 }
-function saveFinances() { writeJSON(FINANCE_FILE, finances); }
+function saveFinances() { store.saveFinances(finances); }
 function positiveMoney(value) {
   const amount = Math.floor(Number(value));
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
@@ -360,8 +452,8 @@ function assignWaitingPlayers() {
 
 function persistState() {
   game.waitingPlayers = waitingPlayers;
-  // File state có thể lên vài MB khi chạy 1000 bot: ghi compact để giảm I/O.
-  writeJSON(STATE_FILE, game, false);
+  // Ghi state gọn (compact JSON) vào SQLite để khôi phục khi server restart.
+  store.saveGameState(game);
 }
 // Ghi state theo kiểu debounce cho đường join đông người, tránh 500 lần writeFileSync.
 let persistStateTimer = null;
@@ -396,13 +488,12 @@ function emitHostStateThrottled(minGapMs = 450) {
   emitHostState();
 }
 function appendHistory() {
-  const history = readJSON(HISTORY_FILE, []);
-  history.unshift({
+  game.waitingPlayers = waitingPlayers;
+  store.saveRound(game, finances, {
     id: game.id, startedAt: game.startedAt, endedAt: Date.now(),
     config: game.config, drawn: game.drawn, winners: game.winners,
     players: lockedPlayers().length, issued: game.tickets.filter((t) => t.owner).length,
   });
-  writeJSON(HISTORY_FILE, history.slice(0, 50));
 }
 function lockedPlayers() {
   const map = new Map();
@@ -666,6 +757,7 @@ function emitHostState() {
     leaderboardVisible,
     leaderboard: leaderboard(),
     maxWinnersReached: game.maxWinnersReached,
+    roundStarted: rolling || game.betsCollected || game.drawn.length > 0,
     botEnabled: botEnabled,
     sfxEnabled: sfxEnabled,
     botSingLoto: botSingLoto,
@@ -673,7 +765,7 @@ function emitHostState() {
     prize: prizePool(),
     prizePerWinner: prizePerWinner(),
     players: adminPlayers(),
-    history: readJSON(HISTORY_FILE, []),
+    history: store.loadHistory(50),
   };
   io.to('admins').emit('host:state', state);
   const publicState = Object.assign({}, state, {
@@ -746,7 +838,16 @@ function pickFreeTicket(exclude) {
 }
 
 /* ---------------- Xổ số (quay rồi chốt) ---------------- */
-function doDraw(manualNumber, onDone, durationOverride) {
+function remainingNumbers(config, voiceNumbers) {
+  const pool = new Set(voiceNumbers);
+  const available = [];
+  for (let n = config.minNumber; n <= config.maxNumber; n++) {
+    if (!stateMod.hasDrawn(n) && (!pool.size || pool.has(n))) available.push(n);
+  }
+  return available;
+}
+
+function doDraw(manualNumber, onDone, durationOverride, reservedNumber) {
   // Bắt đầu quay số thì luật chơi phải biến mất để không che lồng cầu.
   setRulesVisible(false);
   if (botSpeaking) {
@@ -764,7 +865,7 @@ function doDraw(manualNumber, onDone, durationOverride) {
     return;
   }
   // Lần xổ đầu tiên của ván: kiểm tra và trừ tiền cược
-  if (game.drawn.length === 0) {
+  if (game.drawn.length === 0 && !game.betsCollected) {
     const insufficient = [];
     for (const p of players) {
       const account = accountFor(p.name);
@@ -783,9 +884,11 @@ function doDraw(manualNumber, onDone, durationOverride) {
       account.deposited -= bet;
       account.balance -= bet;
       appendFinanceTransaction(account, 'game-start', -bet, { gameId: game.id });
-      saveFinances();
-      emitWalletSummary(p.playerId);
     }
+    game.betsCollected = true;
+    game.waitingPlayers = waitingPlayers;
+    store.saveRound(game, finances);
+    for (const p of players) emitWalletSummary(p.playerId);
   }
   if (rolling) {
     io.emit('draw:error', { message: 'Đang quay số, vui lòng đợi…' });
@@ -804,14 +907,7 @@ function doDraw(manualNumber, onDone, durationOverride) {
       return;
     }
   } else {
-    const available = [];
-    const minN = cfg.minNumber;
-    const maxN = cfg.maxNumber;
-    for (let n = minN; n <= maxN; n++) {
-      if (stateMod.hasDrawn(n)) continue;
-      if (useDemoPool && !demoPool.includes(n)) continue;
-      available.push(n);
-    }
+    const available = remainingNumbers(cfg, useDemoPool ? demoPool : []);
     // Nếu demo pool đã hết nhưng vẫn còn số ngoài pool, báo hết (đúng chế độ demo)
     if (!available.length) {
       if (useDemoPool) {
@@ -823,8 +919,8 @@ function doDraw(manualNumber, onDone, durationOverride) {
     }
     if (botSingLoto && !manual) {
       // chọn trước số để TV phát đúng bài hát (bot-sing mode only)
-      const pickIndex = Math.floor(Math.random() * available.length);
-      manualNum = available[pickIndex];
+      manualNum = available.includes(reservedNumber)
+        ? reservedNumber : available[Math.floor(Math.random() * available.length)];
     }
   }
 
@@ -839,11 +935,13 @@ function doDraw(manualNumber, onDone, durationOverride) {
   const botPayload = (botSingLoto && manualNum !== null) ? {
     enabled: true,
     number: manualNum,
-    singUrl: voicePool.singVoice || '/voice-data/loto-voice1.mp3',
-    singCount: 1 + Math.floor(Math.random() * 3),
+    openingPlaylist: game.drawn.length === 0 ? openingPlaylist(hasVoiceFile) : [],
     numberUrl: pickVoiceFile(manualNum),
     numberText: numberToVietnamese(manualNum),
     revealBeforeEndSec: 3,
+    autoHandoff: autoRunning && !manual,
+    continuationPlaylist: autoRunning && !manual
+      ? continuationPlaylist(game.drawn.length + 1, hasVoiceFile) : [],
   } : null;
   io.emit('draw:rolling', {
     duration, min: cfg.minNumber, max: cfg.maxNumber,
@@ -861,8 +959,9 @@ function doDraw(manualNumber, onDone, durationOverride) {
   }
 
   // Chế độ physics: TV sẽ chạy mô phỏng và gửi số bóng lọt qua sensor lên
-  pendingPhysicsDraw = { snapshot, onDone, plannedNumber: botPayload ? manualNum : null };
-  const revealTimeoutMs = botPayload ? 180000 : 40000;
+  pendingPhysicsDraw = { snapshot, onDone, plannedNumber: botPayload ? manualNum : null,
+    waitForContinuation: !!botPayload?.autoHandoff };
+  const revealTimeoutMs = botPayload ? botSingRevealTimeoutMs : 40000;
   pendingPhysicsDraw.timer = setTimeout(() => {
     if (pendingPhysicsDraw && pendingPhysicsDraw.snapshot === snapshot) {
       pendingPhysicsDraw = null;
@@ -967,6 +1066,7 @@ function commitDraw(num, snapshot, onDone) {
     // Ghi đồng bộ nhưng chỉ định kỳ vài lượt: tránh chồng async writes làm hỏng file,
     // vẫn giảm đáng kể số lần write so với mỗi lượt xổ.
     if (game.drawn.length % 5 === 0) persistState();
+    metrics.gameDrawTotal++;
     io.emit('draw:result', { number: num, drawn: game.drawn });
 
     // Người gần KINH (hàng còn đúng 1 số)
@@ -1079,20 +1179,22 @@ function buildRoundSummary() {
   };
 }
 
-function nextAutoDraw() {
+function availableAutoNumbers() {
+  const pool = botSingLoto
+    ? listVoicePool().numbers.filter(n => n >= game.config.minNumber && n <= game.config.maxNumber)
+    : [];
+  return remainingNumbers(game.config, pool);
+}
+
+function nextAutoDraw(reservedNumber) {
   if (!autoRunning) return;
-  // Hết số thì dừng
-  const available = [];
-  for (let n = game.config.minNumber; n <= game.config.maxNumber; n++) {
-    if (!stateMod.hasDrawn(n)) available.push(n);
-  }
-  if (!available.length) {
+  if (!availableAutoNumbers().length) {
     autoRunning = false;
     io.emit('auto:stopped', Object.assign(buildRoundSummary(), { exhausted: true }));
     io.emit('auto:state', { running: false });
     return;
   }
-  doDraw(undefined, () => {
+  doDraw(undefined, (number, continuationTvId) => {
     if (!autoRunning) return;
     // Chỉ DỪNG khi đã đạt điều kiện kết thúc ván (đủ số người Kinh).
     // Nếu mới có 1/2 người Kinh thì TIẾP TỤC tự xổ.
@@ -1104,30 +1206,51 @@ function nextAutoDraw() {
       io.emit('auto:state', { running: false });
       io.emit('auto:stopped', buildRoundSummary());
     } else {
-      // Bắt đầu đếm khoảng nghỉ sau khi TV xác nhận bi đã nằm trong khay.
-      autoAwaitingLanding = { number: game.drawn[game.drawn.length - 1], gameId: game.id };
-      if (lastLandedBall
-        && lastLandedBall.number === autoAwaitingLanding.number
-        && lastLandedBall.gameId === autoAwaitingLanding.gameId) {
-        scheduleNextAutoDraw();
-      }
+      autoAwaitingLanding = { number, gameId: game.id, continuationTvId, landed: false };
+      if (lastLandedBall) acceptAutoLanding(lastLandedBall);
     }
-  });
+  }, undefined, reservedNumber);
+}
+
+function acceptAutoLanding({ number, gameId, tvId }) {
+  const pending = autoAwaitingLanding;
+  if (!autoRunning || !pending || pending.landed || pending.number !== number ||
+      pending.gameId !== gameId || (pending.continuationTvId && pending.continuationTvId !== tvId)) return;
+  pending.landed = true;
+  if (!pending.continuationTvId) return scheduleNextAutoDraw();
+  // Missing, stalled or older TV clients cannot leave auto draw waiting indefinitely.
+  clearTimeout(autoNextTimer);
+  autoNextTimer = setTimeout(() => {
+    if (autoAwaitingLanding === pending) scheduleNextAutoDraw();
+  }, continuationTimeoutMs);
 }
 
 function scheduleNextAutoDraw() {
   if (!autoRunning || !autoAwaitingLanding) return;
+  const botSingHandoff = !!autoAwaitingLanding.continuationTvId;
+  const reservedNumber = autoAwaitingLanding.reservedNumber;
   autoAwaitingLanding = null;
   clearTimeout(autoNextTimer);
-  const delayMs = Math.max(300, Math.min(30000, (Number(game.config.autoRollSeconds) || 9) * 1000));
+  const delayMs = botSingHandoff ? 0
+    : Math.max(300, Math.min(30000, (Number(game.config.autoRollSeconds) || 9) * 1000));
   autoNextTimer = setTimeout(() => {
     autoNextTimer = null;
-    nextAutoDraw();
+    nextAutoDraw(reservedNumber);
   }, delayMs);
 }
 
 /* ---------------- Socket ---------------- */
 io.on('connection', (socket) => {
+  metrics.socketConnectionsCurrent += 1;
+  metrics.socketConnectionsTotal += 1;
+  socket.on('disconnect', () => {
+    metrics.socketConnectionsCurrent = Math.max(0, metrics.socketConnectionsCurrent - 1);
+    if (botSpeakingSockets.delete(socket.id)) {
+      botSpeaking = botSpeakingSockets.size > 0;
+      io.emit('bot:speaking', { speaking: botSpeaking });
+    }
+    if (autoAwaitingLanding?.landed && autoAwaitingLanding.continuationTvId === socket.id) scheduleNextAutoDraw();
+  });
   // realtime.js quản lý client + sync:full khi mới kết nối.
   try { require('./realtime').addClient(socket); } catch (e) {}
   socket.emit('tv:state', { config: game.config });
@@ -1137,7 +1260,7 @@ io.on('connection', (socket) => {
       'draw:request', 'auto:start', 'auto:stop', 'admin:rename-player',
       'admin:kick-player', 'admin:kick-all', 'admin:adjust-wallet', 'admin:set-payment', 'admin:clear-debt',
       'admin:wallet-set',
-      'admin:wallet-deposit-quick', 'admin:wallet-deposit', 'admin:wallet-loan',
+      'admin:wallet-deposit-quick', 'admin:wallet-deposit-all-quick', 'admin:wallet-deposit', 'admin:wallet-loan',
       'admin:zero-balance', 'tv:rules', 'tv:leaderboard',
       'admin:reset-achievements', 'admin:wipe-all-data',
       'admin:pay-reward', 'admin:offset-debt', 'admin:next-round',
@@ -1186,11 +1309,13 @@ io.on('connection', (socket) => {
       leaderboard: leaderboardVisible ? leaderboard() : [],
       participants: tvParticipants(),
       maxWinnersReached: game.maxWinnersReached,
+      roundStarted: rolling || game.betsCollected || game.drawn.length > 0,
       botEnabled, sfxEnabled, botSingLoto,
       prize: prizePool(), prizePerWinner: prizePerWinner(),
       players: lockedPlayers().map(({ playerId, paymentStatus, debt, bet, balance, winnings, ...player }) => player),
-      history: readJSON(HISTORY_FILE, []),
+      history: store.loadHistory(50),
     });
+    socket.emit('auto:state', { running: autoRunning });
     sendQR(socket.id);
   });
   socket.on('tv:rules', ({ visible } = {}) => {
@@ -1225,7 +1350,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('bot:speaking', ({ speaking } = {}) => {
-    botSpeaking = !!speaking;
+    if (!socket.rooms.has('tvs')) return;
+    if (speaking) botSpeakingSockets.add(socket.id);
+    else botSpeakingSockets.delete(socket.id);
+    botSpeaking = botSpeakingSockets.size > 0;
     io.emit('bot:speaking', { speaking: botSpeaking });
   });
 
@@ -1385,9 +1513,10 @@ stateMod.syncTicketMap();
   // Kết quả lấy từ va chạm vật lý trong lồng cầu trên màn hình TV.
   socket.on('draw:physics-result', ({ number, gameId } = {}) => {
     if (!pendingPhysicsDraw || !rolling) return;
-    const { snapshot, onDone, timer } = pendingPhysicsDraw;
+    const { snapshot, onDone, timer, plannedNumber, waitForContinuation } = pendingPhysicsDraw;
     if (game !== snapshot || (gameId && gameId !== game.id)) return;
     const num = Number(number);
+    if (plannedNumber !== null && num !== plannedNumber) return;
     const cfg = game.config;
     if (!Number.isInteger(num) || num < cfg.minNumber || num > cfg.maxNumber || stateMod.hasDrawn(num)) {
       io.emit('draw:error', { message: 'Số từ lồng cầu không hợp lệ. Đang thử lại…' });
@@ -1395,18 +1524,35 @@ stateMod.syncTicketMap();
     }
     clearTimeout(timer);
     pendingPhysicsDraw = null;
-    commitDraw(num, snapshot, onDone);
+    const continuationTvId = waitForContinuation && socket.rooms.has('tvs') ? socket.id : null;
+    commitDraw(num, snapshot, typeof onDone === 'function' ? result => onDone(result, continuationTvId) : undefined);
   });
 
   socket.on('draw:landed', ({ number, gameId } = {}) => {
     const landedNumber = Number(number);
     if (!Number.isInteger(landedNumber) || gameId !== game.id) return;
-    lastLandedBall = { number: landedNumber, gameId };
-    if (autoAwaitingLanding
-      && autoAwaitingLanding.number === landedNumber
-      && autoAwaitingLanding.gameId === gameId) {
-      scheduleNextAutoDraw();
-    }
+    lastLandedBall = { number: landedNumber, gameId, tvId: socket.id };
+    acceptAutoLanding(lastLandedBall);
+  });
+
+  function currentBotHandoff(payload) {
+    const { number, gameId } = payload || {};
+    const pending = autoAwaitingLanding;
+    return socket.rooms.has('tvs') && pending?.landed && pending.continuationTvId === socket.id &&
+      pending.gameId === gameId && pending.number === number ? pending : null;
+  }
+  socket.on('botSing:continuation-start', payload => {
+    const pending = currentBotHandoff(payload);
+    if (!pending || pending.reservedNumber !== undefined || !autoRunning) return;
+    const available = availableAutoNumbers();
+    if (!available.length) return;
+    pending.reservedNumber = available[Math.floor(Math.random() * available.length)];
+    io.to('tvs').emit('botSing:pre-roll', {
+      gameId: pending.gameId, min: game.config.minNumber, max: game.config.maxNumber, number: pending.reservedNumber,
+    });
+  });
+  socket.on('botSing:continuation-done', payload => {
+    if (currentBotHandoff(payload)) scheduleNextAutoDraw();
   });
 
   socket.on('auto:start', () => {
@@ -1799,6 +1945,20 @@ stateMod.syncTicketMap();
     creditWallet(playerId || name, amount, 'deposit', 'Nạp nhanh', name);
   });
 
+  socket.on('admin:wallet-deposit-all-quick', () => {
+    const bet = positiveMoney(Number(game.config.betPerTicket) || 0);
+    if (!bet) return;
+    const targets = adminPlayers().filter((p) => p && (p.playerId || p.name));
+    if (!targets.length) return;
+    targets.forEach((p) => {
+      const ticketCount = Math.max(1, Number(p.ticketCount) || 1);
+      const amount = positiveMoney(bet * ticketCount);
+      if (!amount) return;
+      creditWallet(p.playerId || p.name, amount, 'deposit', 'Nạp nhanh tất cả', p.name);
+    });
+    emitHostState();
+  });
+
   socket.on('admin:wallet-deposit', ({ playerId, name, amount } = {}) => {
     const value = positiveMoney(amount);
     if ((!playerId && !name) || !value) return;
@@ -1927,7 +2087,7 @@ stateMod.syncTicketMap();
     finances = {};
     saveFinances();
     persistState();
-    writeJSON(HISTORY_FILE, []);
+    store.clearHistory();
     emitHostState();
     io.emit('game:reset', { config: game.config });
     io.emit('admin:data-wiped');
@@ -1959,19 +2119,36 @@ stateMod.syncTicketMap();
   });
 });
 
+/* ---------------- Health ---------------- */
+app.get('/health', (_req, res) => {
+  res.status(200).json({ ok: true, service: 'lototet-app' });
+});
+app.get('/ready', async (_req, res) => {
+  if (process.env.DB_SERVICE_URL) {
+    try {
+      const response = await fetch(`${process.env.DB_SERVICE_URL}/health`, { signal: AbortSignal.timeout(1500) });
+      if (!response.ok) return res.sendStatus(503);
+    } catch { return res.sendStatus(503); }
+  }
+  res.json({ ok: true });
+});
+
 /* ---------------- Dynamic TTS proxy (VieNeu) ---------------- */
 app.get('/api/tts', async (req, res) => {
+  metrics.ttsProxyRequestsTotal += 1;
   const text = String(req.query.text || '').trim();
   if (!text) return res.status(400).send('missing text');
   const base = process.env.TTS_SERVICE_URL || 'http://127.0.0.1:5000';
   try {
-    const upstream = await fetch(`${base}/tts?text=${encodeURIComponent(text)}`);
-    if (!upstream.ok) return res.status(502).send('tts service error');
+    const upstream = await fetch(`${base}/tts?text=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(90000) });
+    if (!upstream.ok) { metrics.ttsProxyErrorsTotal += 1; return res.status(502).send('tts service error'); }
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.setHeader('Content-Type', 'audio/wav');
+    if (upstream.headers.has('x-tts-cache')) res.setHeader('X-TTS-Cache', upstream.headers.get('x-tts-cache'));
     res.setHeader('Cache-Control', 'no-store');
     res.send(buf);
   } catch (e) {
+    metrics.ttsProxyErrorsTotal += 1;
     res.status(503).send('tts service unavailable');
   }
 });
@@ -1987,7 +2164,7 @@ app.use('/voice-data', express.static(VOICE_DATA_DIR, {
 }));
 
 /* ---------------- Static ---------------- */
-app.use(require('./static-handler')(path.join(__dirname, '..', '..', 'frontend')));
+if (!process.env.DB_SERVICE_URL) app.use(require('./static-handler')(path.join(__dirname, '..', '..', 'frontend')));
 app.get('/api/state', (req, res) => {
   flushPersistState();
   const players = lockedPlayers().map(({ playerId, paymentStatus, debt, bet, balance, winnings, ...player }) => player);
@@ -2005,7 +2182,7 @@ app.get('/api/state', (req, res) => {
     showRules,
     leaderboard: leaderboardVisible ? leaderboard() : [],
     prize: prizePool(), prizePerWinner: prizePerWinner(),
-    history: readJSON(HISTORY_FILE, []),
+    history: store.loadHistory(50),
   });
 });
 
@@ -2053,9 +2230,8 @@ if (process.env.LOTO_SERVER_AUTOSTART === '1' || require.main === module) {
   console.log(`  ${C.bold}${C.green}3. Người chơi (Play)${C.reset}`);
   console.log(`     ${C.cyan}Local:${C.reset} ${local}/play.html`);
   console.log(`     ${C.cyan}LAN  :${C.reset} ${lanBase}/play.html`);
-  console.log(`  ${C.bold}${C.green}4. Test Dashboard (UI chạy test)${C.reset}`);
-  console.log(`     ${C.cyan}Local:${C.reset} http://localhost:3001/`);
-  console.log(`     ${C.cyan}LAN  :${C.reset} http://${lan}:3001/`);
+  console.log(`  ${C.bold}${C.green}4. Test Console (UI chạy test)${C.reset}`);
+  console.log(`     ${C.cyan}Local:${C.reset} http://localhost:3002/test-console.html`);
   console.log(`     ${C.dim}Bật bằng lệnh: npm run test:ui${C.reset}`);
   console.log(`  ${C.dim}Quét QR trên TV bằng điện thoại cùng mạng LAN.${C.reset}`);
   console.log(line);

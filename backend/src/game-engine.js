@@ -95,8 +95,7 @@ function settleGame() {
     paidPlayers.add(w.playerId);
   });
   g.settled = true;
-  s.saveFinances();
-  s.persistState();
+  // Commit settlement, balances and history in the same SQLite transaction.
   s.appendHistory();
   paidPlayers.forEach((playerId) => s.emitWalletSummary(playerId));
   return true;

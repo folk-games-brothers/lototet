@@ -69,7 +69,7 @@ describe('Loto Tet concurrency', () => {
     const port = await freePort();
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loto-tet-concurrency-'));
     baseUrl = `http://127.0.0.1:${port}`;
-    child = spawn(process.execPath, ['server.js'], {
+    child = spawn(process.execPath, ['--experimental-sqlite', 'server.js'], {
       cwd: path.join(__dirname, '..'),
       env: {
         ...process.env,
@@ -144,11 +144,25 @@ describe('Loto Tet concurrency', () => {
   async function apiState() {
     return (await fetch(`${baseUrl}/api/state`)).json();
   }
+  function readDb() {
+    const { DatabaseSync } = require('node:sqlite');
+    return new DatabaseSync(path.join(dataDir, 'loto.db'));
+  }
   function finances() {
-    return JSON.parse(fs.readFileSync(path.join(dataDir, 'finance.json'), 'utf8'));
+    const db = readDb();
+    try {
+      const rows = db.prepare('SELECT account_key, payload_json FROM finance_accounts').all();
+      const out = {};
+      for (const row of rows) out[row.account_key] = JSON.parse(row.payload_json);
+      return out;
+    } finally { db.close(); }
   }
   function gameState() {
-    return JSON.parse(fs.readFileSync(path.join(dataDir, 'game-state.json'), 'utf8'));
+    const db = readDb();
+    try {
+      const row = db.prepare("SELECT payload_json FROM app_documents WHERE doc_key='game_state'").get();
+      return row ? JSON.parse(row.payload_json) : null;
+    } finally { db.close(); }
   }
 
   it('chỉ 1 trong 10 người giữ V001 khi chọn/chốt đồng thời, 9 người bị từ chối và không trừ tiền', async (t) => {

@@ -169,9 +169,9 @@ test('admin control panel: main actions + single next-round button, 4 TV/audio t
   assert.doesNotMatch(host, /setBtnLabel\([^)]*['"][🎲🤖📜🏆🔊🎤⏹]/);
 });
 
-test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboard markup', () => {
+test('test console: SSE progress, structured IO reports and Web UI scripts', () => {
   const uiServer = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'ui-server.js'), 'utf8');
-  const dashboard = fs.readFileSync(path.join(frontend, 'test-dashboard.html'), 'utf8');
+  const dashboard = fs.readFileSync(path.join(frontend, 'test-console.html'), 'utf8');
   const cli = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'cli.js'), 'utf8');
   const ioHelper = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'test-io.js'), 'utf8');
   const serverTest = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'server.test.js'), 'utf8');
@@ -181,29 +181,22 @@ test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboa
   const backendPkg = JSON.parse(fs.readFileSync(path.join(frontend, '..', 'backend', 'package.json'), 'utf8'));
 
   assert.match(uiServer, /text\/event-stream/);
-  assert.match(uiServer, /suite !== 'load'/);
-  assert.match(uiServer, /Only local load testing is available/);
-  assert.match(uiServer, /isolated local server with temporary data/);
-  assert.match(uiServer, /load:metrics/);
-  assert.match(uiServer, /tempServer\.kill\('SIGTERM'\)/);
-  assert.match(uiServer, /EADDRINUSE/);
-  assert.match(uiServer, /label: 'Local Load Test'/);
+  assert.match(uiServer, /\/api\/events/);
+  assert.match(uiServer, /stage: 'summary'/);
+  assert.match(uiServer, /proc\.kill\('SIGTERM'\)/);
+  assert.match(uiServer, /server\.shutdown/);
 
   assert.match(ioHelper, /__IO__:/);
   assert.match(serverTest, /logTestIO\(t,/);
   assert.match(concurrencyTest, /logTestIO\(t,/);
   assert.match(loadTest, /console\.log\('__IO__:'/);
 
-  assert.match(dashboard, /dataset\.suiteId/);
-  assert.match(dashboard, /RUN LOAD TEST/);
-  assert.match(dashboard, /Đạt \(Pass\)/);
-  assert.match(dashboard, /Lỗi \(Fail\)/);
+  assert.match(dashboard, /Run Real-Time Test/);
+  assert.match(dashboard, /Quick Smoke/);
+  assert.match(dashboard, /Open session TV/);
+  assert.match(dashboard, /\/api\/report/);
   assert.match(dashboard, /EventSource/);
-  assert.match(dashboard, />Input</);
-  assert.match(dashboard, />Output</);
-  assert.match(dashboard, /Expected vs Actual/);
-  assert.match(dashboard, /state\.source\.close\(\)/); // tránh EventSource tự reconnect sau run:done
-  assert.match(dashboard, /p95/);
+  assert.match(loadTest, /p95/);
 
   assert.equal(rootPkg.scripts['test:ui'], 'node backend/test/ui-server.js');
   assert.equal(backendPkg.scripts['test:ui'], 'node test/ui-server.js');
@@ -211,56 +204,26 @@ test('test dashboard: SSE runner, structured IO logs, Web UI scripts and dashboa
   assert.match(cli, /ui-server\.js/);
 });
 
-test('local load dashboard exposes only isolated load testing', () => {
+test('test console only exposes isolated realtime, voice and smoke sessions', () => {
   const uiServer = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'ui-server.js'), 'utf8');
   const loadTest = fs.readFileSync(path.join(frontend, '..', 'backend', 'test', 'load-test.js'), 'utf8');
-  const dashboard = fs.readFileSync(path.join(frontend, 'test-dashboard.html'), 'utf8');
+  const dashboard = fs.readFileSync(path.join(frontend, 'test-console.html'), 'utf8');
 
   // The local dashboard must not offer suites migrated to GitHub Actions.
-  assert.match(uiServer, /\/api\/suites/);
-  assert.match(uiServer, /SUITE_LIST/);
-  assert.match(uiServer, /suite !== 'load'/);
-  assert.match(uiServer, /load: \{/);
+  assert.match(uiServer, /\['realtime', 'realtime-voice', 'smoke'\]\.includes\(mode\)/);
+  assert.match(dashboard, /id="voice" disabled/);
+  assert.match(uiServer, /app\.post\('\/api\/run'/);
+  assert.doesNotMatch(uiServer, /app\.get\('\/api\/run'/);
+  assert.match(uiServer, /fs\.mkdtempSync/);
+  assert.match(uiServer, /CONSOLE_TOKEN/);
 
-  // Load stages + 150ms throttle + metrics keys.
+  // Preserve the fast runner's progress events alongside the real TV run.
   for (const stage of ['init', 'joined', 'locked', 'draw']) assert.ok(loadTest.includes(`stage: '${stage}'`));
-  assert.match(uiServer, /150 - \(Date\.now\(\) - lastProgressAt\)/);
-  assert.match(uiServer, /sendProgress\(10, 'Khởi tạo'\)/);
-  assert.match(uiServer, /sendProgress\(100, 'Đối soát tiền giải'\)/);
-  assert.match(uiServer, /avg: parsed\.lock\.avg, p95: parsed\.lock\.p95, p99: parsed\.lock\.p99/);
-
-  // Load dashboard stays available locally and bounds the requested load.
-  assert.match(dashboard, /grid-template-columns:250px minmax\(0,1fr\)/);
-  assert.match(dashboard, /Local Load Test/);
-  assert.match(dashboard, /RUN LOAD TEST/);
-  assert.doesNotMatch(dashboard, /Chạy tất cả/);
-  assert.doesNotMatch(dashboard, /Tất cả bài test/);
-  assert.match(dashboard, /botPicker/);
-  assert.match(dashboard, /data-bots="20"/);
-  assert.match(dashboard, /data-bots="100"/);
-  assert.match(dashboard, /max="200"/);
-  assert.doesNotMatch(dashboard, /CHỜ CHẠY/);
-
-  // Immediate lock, spinner, status line, segmented tabs, expand all.
-  assert.match(dashboard, /state\.isRunning=true/);
-  assert.match(dashboard, /b\.disabled=true/);
-  assert.match(dashboard, /pointer-events:none/);
-  assert.match(dashboard, /@keyframes spin/);
-  assert.match(dashboard, /Đang khởi chạy tiến trình kiểm thử, vui lòng chờ/);
-  assert.match(dashboard, /segmented/);
-  assert.match(dashboard, /Mở rộng tất cả/);
-
-  // Fail handling: auto expand, red banner, scrollIntoView with flash.
-  assert.match(dashboard, /state\.expanded\.add\(test\.key\)/);
-  assert.match(dashboard, /\.detail'\)\.hidden=false/);
-  assert.match(dashboard, /Ca bị FAIL:/);
-  assert.match(dashboard, /scrollIntoView\(\{behavior:'smooth'/);
-  assert.match(dashboard, /classList\.add\('flash'\)/);
-
-  // Progress updates touch DOM references directly, never re-render whole list.
-  const progressFn = dashboard.slice(dashboard.indexOf('function updateStats('), dashboard.indexOf('function lockRun('));
-  assert.doesNotMatch(progressFn, /innerHTML/);
-  assert.match(progressFn, /style\.width=state\.percent/);
+  assert.match(dashboard, /min="1" max="50" value="20"/);
+  assert.match(dashboard, /id="stop"/);
+  assert.match(dashboard, /role="status"/);
+  assert.match(dashboard, /disabled = value/);
+  assert.doesNotMatch(dashboard, /innerHTML/);
 });
 
 test('startup table, --open flag, Windows launchers and interactive test CLI', () => {
@@ -270,7 +233,7 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
   const rootCmd = fs.readFileSync(path.join(frontend, '..', 'Chay-May-Chu.cmd'), 'utf8');
   const rootPkg = JSON.parse(fs.readFileSync(path.join(frontend, '..', 'package.json'), 'utf8'));
   const backendPkg = JSON.parse(fs.readFileSync(path.join(frontend, '..', 'backend', 'package.json'), 'utf8'));
-  const guide = fs.readFileSync(path.join(frontend, '..', 'HUONG_DAN_NHANH.txt'), 'utf8');
+  const guide = fs.readFileSync(path.join(frontend, '..', 'docs', 'development', 'huong-dan-nhanh.txt'), 'utf8');
 
   // LAN IP ưu tiên 192.168 > 10 > 172.16-31.
   assert.match(server, /function getLocalIP\(\)/);
@@ -282,8 +245,8 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
   assert.match(server, /1\. Quản trò \(Admin\)/);
   assert.match(server, /2\. Màn hình TV/);
   assert.match(server, /3\. Người chơi \(Play\)/);
-  assert.match(server, /4\. Test Dashboard \(UI chạy test\)/);
-  assert.match(server, /http:\/\/localhost:3001\//);
+  assert.match(server, /4\. Test Console \(UI chạy test\)/);
+  assert.match(server, /http:\/\/localhost:3002\//);
   assert.match(server, /npm run test:ui/);
   assert.match(server, /\/tv\.html/);
   assert.match(server, /\/play\.html/);
@@ -296,21 +259,20 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
   assert.match(backendCmd, /if not exist "node_modules"/);
   assert.match(backendCmd, /call npm install/);
   assert.match(backendCmd, /tự động mở sẵn 3 trang/);
-  assert.match(backendCmd, /http:\/\/localhost:3001\//);
+  assert.match(backendCmd, /http:\/\/localhost:3002\//);
   assert.match(backendCmd, /npm run test:ui/);
   assert.match(backendCmd, /npm run start:open/);
   assert.match(rootCmd, /backend\\Chay-May-Chu\.cmd/);
 
-  // CLI tương tác: module có sẵn, mũi tên/số, Enter, stdio inherit, auto start server.
+  // CLI tương tác: module có sẵn, mũi tên/số, Enter và load smoke cô lập.
   assert.match(cli, /require\('node:readline'\)/);
-  assert.match(cli, /require\('node:net'\)/);
   assert.match(cli, /setRawMode\(true\)/);
   assert.match(cli, /key\.name === 'up'/);
   assert.match(cli, /key\.name === 'down'/);
   assert.match(cli, /Nhấn Enter để quay lại menu/);
   assert.match(cli, /stdio: 'inherit'/);
-  assert.match(cli, /portIsOpen\(PORT\)/);
-  assert.match(cli, /tempServer\.kill\('SIGTERM'\)/);
+  assert.match(cli, /runNode\(\[path\.join\(TEST_DIR, 'run-load-smoke\.js'\), players\], ROOT_DIR\)/);
+  assert.doesNotMatch(cli, /portIsOpen|--url|tempServer/);
   assert.match(cli, /Load Test - giả lập phòng đông/);
 
   // Scripts ở cả 2 package.json + hướng dẫn.
@@ -323,7 +285,7 @@ test('startup table, --open flag, Windows launchers and interactive test CLI', (
   assert.match(guide, /npm start/);
   assert.match(guide, /npm run start:open/);
   assert.match(guide, /npm run test:ui/);
-  assert.match(guide, /http:\/\/localhost:3001\//);
+  assert.match(guide, /http:\/\/localhost:3002\//);
   assert.match(guide, /npm run test:menu/);
   assert.match(guide, /Chay-May-Chu\.cmd/);
 });
@@ -369,7 +331,7 @@ test('business audit: rounded prize, locked settings bypass, locked-only Kinh an
   assert.doesNotMatch(kickAll, /finances = \{\}/);
   const wipe = server.slice(server.indexOf("socket.on('admin:wipe-all-data'"));
   assert.match(wipe.slice(0, 700), /finances = \{\}/);
-  assert.match(wipe.slice(0, 700), /writeJSON\(HISTORY_FILE, \[\]\)/);
+  assert.match(wipe.slice(0, 700), /store\.clearHistory\(\)/);
 });
 
 test('TV rules overlay: fixed four-section text, Admin sync and auto-close on draw', () => {
@@ -586,7 +548,9 @@ test('TV sound effects: Web Audio engine, four stages, stage hooks, autoplay unl
   assert.doesNotMatch(tv, /LotoAudio\.stopAll\(\)/);
   assert.match(tv, /spinDuration = rollMs/);
   assert.match(tv, /!isSpinning && engine\.timing\.timestamp >= gateOpenAt/);
-  assert.match(tv, /socket\.emit\('draw:physics-result', \{ number: rollingBall\.number/);
+  assert.match(tv, /function publishLanding\(\{ slot, number, gameId \}\)/);
+  assert.match(tv, /socket\.emit\('draw:physics-result', \{ number, gameId \}\);\s*socket\.emit\('draw:landed', \{ number, gameId \}\)/);
+  assert.match(tv, /if \(landed\.hideNumber\) \{\s*hiddenLanding = landed;\s*showLastDraw\('\?'\);\s*finishHiddenFlight\(true\);\s*\} else \{\s*publishLanding\(landed\)/);
   // Bot voice starts only after fan/clack fade-out completes.
   assert.match(host, /setTimeout\(\(\) => speakText\(announcement\.text, announcement\), 180\)/);
 });
@@ -711,7 +675,7 @@ test('winnings reward is separate from totalWon; leaderboard filters by totalWon
   assert.match(server, /socket\.on\('admin:reset-achievements'/);
   assert.match(server, /account\.totalWon = 0/);
   assert.match(server, /socket\.on\('admin:wipe-all-data'/);
-  assert.match(server, /writeJSON\(HISTORY_FILE, \[\]\)/);
+  assert.match(server, /store\.clearHistory\(\)/);
   assert.match(host, /KHÔNG THỂ/); // strong warning on wipe
 });
 
@@ -876,8 +840,8 @@ test('TV cage uses real Matter.js rigid-body physics, not random number arrays',
 
   // Normal draw no longer picks a random number on server.
   // Bot-sing mode may preselect a number so TV can play the matching loto-N clip.
-  assert.doesNotMatch(server, /available\[Math\.floor\(Math\.random\(\)\s*\*\s*available\.length\)\]/);
-  assert.match(server, /botSingLoto && !manual[\s\S]*?const pickIndex = Math\.floor\(Math\.random\(\) \* available\.length\);[\s\S]*?manualNum = available\[pickIndex\];/);
+  assert.match(server, /if \(botSingLoto && !manual\) \{[^}]*manualNum = available\.includes\(reservedNumber\)[^}]*available\[Math\.floor\(Math\.random\(\) \* available\.length\)\]/);
+  assert.match(server, /botSing:continuation-start[\s\S]*?currentBotHandoff\(payload\)[\s\S]*?pending\.reservedNumber = available\[/);
   assert.match(server, /socket\.on\('draw:physics-result'/);
   // Server gửi gameId trong draw:rolling để TV trả lại, chặn kết quả của ván cũ.
   assert.match(server, /gameId: game\.id/);

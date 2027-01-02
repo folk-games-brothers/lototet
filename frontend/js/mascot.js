@@ -45,6 +45,7 @@
     isSpeaking: false,
     botEnabled: true,
     botSingMode: false,
+    externalVoice: false,
     announcerStyle: 0,
     playerCount: 0,
     knownPlayers: new Set(),
@@ -82,11 +83,18 @@
 
   function setBubble(text) {
     if (mascot.textEl) mascot.textEl.textContent = text;
-    if (mascot.bubble) mascot.bubble.classList.add('show');
+    if (mascot.bubble) {
+      mascot.bubble.hidden = false;
+      mascot.bubble.classList.add('show');
+    }
   }
 
   function clearBubble() {
-    if (mascot.bubble) mascot.bubble.classList.remove('show');
+    if (mascot.bubble) {
+      mascot.bubble.hidden = true;
+      mascot.bubble.classList.remove('show');
+    }
+    if (mascot.textEl) mascot.textEl.textContent = '';
   }
 
   function lipSync(on) {
@@ -96,15 +104,21 @@
   }
 
   function speakNow(text, priority, onEnd, audioUrl) {
+    const speech = {};
+    mascot.current = speech;
     mascot.isSpeaking = true;
-    setBubble(text);
-    lipSync(true);
-    if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
+    const begin = () => {
+      setBubble(text);
+      lipSync(true);
+      root.LotoAudio?.setDuck?.(true);
+      root.LotoAnnouncer?.drum?.duck();
+    };
     const finish = () => {
-      lipSync(false);
-      mascot.isSpeaking = false;
+      if (mascot.current !== speech) return;
       mascot.current = null;
       mascot.currentAudio = null;
+      mascot.currentAbort = null;
+      endSpeech();
       if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
       if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.unduck();
       if (typeof onEnd === 'function') onEnd();
@@ -116,11 +130,8 @@
       if (!ctx) {
         // fallback TTS
       } else {
-        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') { try { ctx.resume(); } catch (e) {} }
         const controller = new root.AbortController();
         mascot.currentAbort = controller;
-        if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
-        if (root.LotoAnnouncer && root.LotoAnnouncer.drum) root.LotoAnnouncer.drum.duck();
         root.fetch('/api/tts?text=' + encodeURIComponent(text), { signal: controller.signal })
           .then((res) => {
             if (!res.ok) throw new Error('tts http ' + res.status);
@@ -130,8 +141,10 @@
             if (controller.signal.aborted) return;
             return ctx.decodeAudioData(buf);
           })
-          .then((audioBuffer) => {
-            if (!audioBuffer || controller.signal.aborted) return;
+          .then(async (audioBuffer) => {
+            if (!audioBuffer || controller.signal.aborted || mascot.current !== speech) return;
+            if (ctx.state === 'suspended') await ctx.resume();
+            if (controller.signal.aborted || mascot.current !== speech) return;
             const source = ctx.createBufferSource();
             source.buffer = audioBuffer;
             const gain = ctx.createGain();
@@ -140,18 +153,12 @@
             const dest = (root.LotoAudio && root.LotoAudio.master) ? root.LotoAudio.master : ctx.destination;
             gain.connect(dest);
             mascot.currentAudio = source;
-            source.onended = () => {
-              mascot.currentAudio = null;
-              mascot.currentAbort = null;
-              if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
-              finish();
-            };
+            source.onended = finish;
             source.start(0);
+            begin();
           })
           .catch((err) => {
-            if (controller.signal.aborted) return;
-            mascot.currentAbort = null;
-            if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(false);
+            if (controller.signal.aborted || mascot.current !== speech) return;
             console.error('[VieNeu] Không phát được giọng đã cấu hình:', err);
             finish();
           });
@@ -163,6 +170,7 @@
       finish();
     } else {
       // Bot tắt: vẫn hiện chữ, thời lượng theo số ký tự.
+      begin();
       clearFallbacks();
       const ms = Math.max(900, text.length * 58);
       mascot.fallbackTimers.push(setTimeout(finish, ms));
@@ -176,16 +184,13 @@
   }
 
   function enqueue(text, priority, onEnd, audioUrl) {
+    if (mascot.externalVoice) {
+      if (typeof onEnd === 'function') onEnd();
+      return;
+    }
     if (priority === PRIORITY.HIGH) {
       // Mức 1: ngắt ngay câu đang nói dở.
-      if (mascot.currentAudio) {
-        try { mascot.currentAudio.pause(); } catch (e) {}
-        mascot.currentAudio = null;
-      }
-      if (mascot.currentAbort) {
-        try { mascot.currentAbort.abort(); } catch (e) {}
-        mascot.currentAbort = null;
-      }
+      cancelSpeech();
       mascot.queue = mascot.queue.filter((q) => q.priority !== PRIORITY.HIGH);
       speakNow(text, priority, onEnd, audioUrl);
       return;
@@ -198,13 +203,13 @@
   function idleSadLoop() {
     if (mascot.emptyTimer) clearInterval(mascot.emptyTimer);
     if (mascot.fewTimer) clearInterval(mascot.fewTimer);
-    if (mascot.botSingMode) return; // bot hát lô tô mode tự quản lý lời thoại
+    if (mascot.botSingMode || mascot.externalVoice) return;
     const lines = mascot.playerCount === 0 ? EMPTY_LINES : FEW_LINES;
     const isSadRange = mascot.playerCount === 0 || (mascot.playerCount >= 1 && mascot.playerCount <= 3);
     if (!isSadRange) return;
     setState('sad');
     const timer = setInterval(() => {
-      if (mascot.botSingMode) return;
+      if (mascot.botSingMode || mascot.externalVoice) return;
       if (mascot.isSpeaking || mascot.queue.length) return;
       if (mascot.playerCount === 0 || (mascot.playerCount >= 1 && mascot.playerCount <= 3)) {
         enqueue(lines[Math.floor(Math.random() * lines.length)], PRIORITY.LOW, null);
@@ -233,7 +238,7 @@
     newNames.forEach((n) => mascot.knownPlayers.add(n));
     if (newNames.length) {
       setState('normal');
-      if (mascot.botSingMode) return; // bot mode tự quản lý lời thoại
+      if (mascot.botSingMode || mascot.externalVoice) return;
       const joined = newNames.slice(0, 3).join(', ');
       const suffix = newNames.length > 3 ? ` và ${newNames.length - 3} bạn khác` : '';
       enqueue(WELCOME(joined + suffix), PRIORITY.MID, null);
@@ -243,10 +248,9 @@
   function onDrawStart(durationMs, openGate) {
     clearFallbacks();
     setState('singing');
-    if (mascot.botSingMode) { if (typeof openGate === 'function') openGate(); return; }
+    if (mascot.botSingMode || mascot.externalVoice) { if (typeof openGate === 'function') openGate(); return; }
     if (root.LotoAudio && typeof root.LotoAudio.setDuck === 'function') root.LotoAudio.setDuck(true);
     const vè = SING_LINES[Math.floor(Math.random() * SING_LINES.length)];
-    setBubble(vè);
     let opened = false;
     const open = () => {
       if (opened) return;
@@ -265,7 +269,7 @@
 
   function onNumberRevealed(number) {
     setState('excited');
-    if (mascot.botSingMode) { setState('normal'); return; }
+    if (mascot.botSingMode || mascot.externalVoice) { setState('normal'); return; }
     const text = NUMBER(number, mascot.announcerStyle > 0);
     enqueue(text, PRIORITY.HIGH, () => { setState('normal'); });
   }
@@ -277,7 +281,7 @@
       if (mascot.nearNotified.has(key)) return;
       mascot.nearNotified.add(key);
       setState('excited');
-      if (mascot.botSingMode) { if (mascot.state === 'excited') setState('normal'); return; }
+      if (mascot.botSingMode || mascot.externalVoice) { if (mascot.state === 'excited') setState('normal'); return; }
       enqueue(NEAR(p.name), PRIORITY.MID, () => { if (mascot.state === 'excited') setState('normal'); });
     });
   }
@@ -288,7 +292,7 @@
       if (mascot.kinhNotified.has(key)) return;
       mascot.kinhNotified.add(key);
       setState('excited');
-      if (mascot.botSingMode) return;
+      if (mascot.botSingMode || mascot.externalVoice) return;
       enqueue(KINH(w.name, w.code), PRIORITY.HIGH, null);
     });
   }
@@ -297,14 +301,11 @@
     mascot.nearNotified.clear();
     mascot.kinhNotified.clear();
     mascot.knownPlayers.clear();
-    mascot.queue = [];
+    stopCurrentSpeech();
     if ('speechSynthesis' in root) { try { root.speechSynthesis.cancel(); } catch (e) {} }
     clearFallbacks();
     if (mascot.emptyTimer) { clearInterval(mascot.emptyTimer); mascot.emptyTimer = null; }
     if (mascot.fewTimer) { clearInterval(mascot.fewTimer); mascot.fewTimer = null; }
-    mascot.isSpeaking = false;
-    lipSync(false);
-    clearBubble();
     setState('normal');
     updatePlayerCount(mascot.playerCount);
   }
@@ -320,20 +321,27 @@
     mascot.textEl = $('mascotText');
     mascot.img = $('mascotImg');
     if (!mascot.root) return;
+    clearBubble();
     setState('normal');
     // Đồng bộ trạng thái Bot đọc số từ server.
     // (được cập nhật qua applyState trong tv.js)
   }
 
-  function stopCurrentSpeech() {
-    if (mascot.currentAudio) {
-      try { if (typeof mascot.currentAudio.stop === 'function') mascot.currentAudio.stop(0); else mascot.currentAudio.pause(); } catch (e) {}
-      mascot.currentAudio = null;
+  function cancelSpeech() {
+    const audio = mascot.currentAudio;
+    const request = mascot.currentAbort;
+    mascot.current = mascot.currentAudio = mascot.currentAbort = null;
+    if (audio) {
+      audio.onended = null;
+      try { if (typeof audio.stop === 'function') audio.stop(0); else audio.pause(); } catch (e) {}
     }
-    if (mascot.currentAbort) { try { mascot.currentAbort.abort(); } catch (e) {} mascot.currentAbort = null; }
+    request?.abort();
+    endSpeech();
+  }
+
+  function stopCurrentSpeech() {
     mascot.queue = [];
-    mascot.isSpeaking = false;
-    lipSync(false);
+    cancelSpeech();
   }
   function setBotSingMode(enabled) {
     const next = !!enabled;
@@ -366,17 +374,25 @@
     if (text) setBubble(text);
     lipSync(true);
   }
-  function endSpeech(clear) {
+  function endSpeech() {
     lipSync(false);
     mascot.speechMood = 'normal';
-    if (clear) clearBubble();
+    clearBubble();
+  }
+
+  function setExternalVoiceMode() {
+    mascot.externalVoice = true;
+    clearInterval(mascot.emptyTimer);
+    clearInterval(mascot.fewTimer);
+    stopCurrentSpeech();
+    clearFallbacks();
   }
 
   root.LotoMascot = {
     init, applyState, setState, enqueue,
     onDrawStart, onNumberRevealed, onNearKinh, onKinh, onGameReset,
     setBotEnabled: () => { mascot.botEnabled = true; },
-    setBotSingMode,
+    setBotSingMode, setExternalVoiceMode,
     showSpeech,
     endSpeech,
   };

@@ -1,0 +1,168 @@
+# Run via scripts/compose-e2e.sh. Nothing is published to the host.
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME:-loto-e2e-check}-app
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    target: runtime
+  init: true
+
+x-voice: &voice
+  type: bind
+  source: ${LOTO_E2E_VOICE_DIR:?Set LOTO_E2E_VOICE_DIR to the authorized local voice library}
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  db-permissions:
+    <<: *app
+    command: ["chown", "1000:1000", "/data"]
+    network_mode: none
+    volumes: [db-data:/data]
+
+  db:
+    <<: *app
+    user: "1000:1000"
+    command: ["node", "--experimental-sqlite", "src/db/service.js"]
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      DB_TOKEN: ${LOTO_E2E_DB_TOKEN:?Run scripts/compose-e2e.sh}
+    volumes: [db-data:/data]
+    networks: [database]
+    depends_on:
+      db-permissions:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  tts:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.tts
+    init: true
+    environment:
+      VIENEU_VOICE_REF_AUDIO: /voice-data/loto-voice-maygira.mp3
+      HF_HOME: /models/huggingface
+      VIENEU_HOME: /voices
+      TTS_CACHE_DIR: /app/cache/tts
+    volumes:
+      - <<: *voice
+        target: /voice-data
+      - models:/models
+      - voices:/voices
+      - tts-cache:/app/cache
+    networks: [application, model-download]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 300s
+
+  backend:
+    <<: *app
+    user: "1000:1000"
+    command: ["node", "--experimental-sqlite", "server.js"]
+    environment:
+      PORT: "3000"
+      DB_SERVICE_URL: http://db:8080
+      DB_TOKEN: ${LOTO_E2E_DB_TOKEN:?Run scripts/compose-e2e.sh}
+      DATA_DIR: /tmp
+      TTS_SERVICE_URL: http://tts:5001
+      VOICE_DATA_DIR: /voice-data
+      LOTO_PUBLIC_HOST: frontend
+      ADMIN_PASSWORD_SALT: ${LOTO_E2E_ADMIN_SALT:?Run scripts/compose-e2e.sh}
+      ADMIN_PASSWORD_HASH: ${LOTO_E2E_ADMIN_HASH:?Run scripts/compose-e2e.sh}
+    volumes:
+      - <<: *voice
+        target: /voice-data
+    networks: [application, database]
+    depends_on:
+      db:
+        condition: service_healthy
+      tts:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  frontend:
+    <<: *app
+    user: "1000:1000"
+    command: ["node", "src/frontend.js"]
+    environment:
+      PORT: "3000"
+      BACKEND_URL: http://backend:3000
+      VOICE_DATA_DIR: /voice-data
+    volumes:
+      - <<: *voice
+        target: /voice-data
+    networks: [application]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  test-console:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: console
+    user: "1000:1000"
+    init: true
+    environment:
+      CONSOLE_BIND: 0.0.0.0
+      CONSOLE_TOKEN: ${LOTO_E2E_CONSOLE_TOKEN:?Run scripts/compose-e2e.sh}
+      CONSOLE_VOICE_DATA_DIR: /voice-data
+      CONSOLE_TTS_URL: http://tts:5001
+    volumes:
+      - <<: *voice
+        target: /voice-data
+    tmpfs:
+      - /tmp:size=256m
+    networks: [application]
+    depends_on:
+      tts:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  runner:
+    profiles: [e2e]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.e2e
+    init: true
+    shm_size: 1gb
+    environment:
+      LOTO_COMPOSE_E2E: "1"
+      LOTO_E2E_ADMIN_PASSWORD: ${LOTO_E2E_ADMIN_PASSWORD:?Run scripts/compose-e2e.sh}
+      LOTO_E2E_CONSOLE_TOKEN: ${LOTO_E2E_CONSOLE_TOKEN:?Run scripts/compose-e2e.sh}
+    networks: [application]
+
+networks:
+  application:
+    internal: true
+  database:
+    internal: true
+  model-download: {}
+
+volumes:
+  db-data:
+  models:
+  voices:
+  tts-cache:

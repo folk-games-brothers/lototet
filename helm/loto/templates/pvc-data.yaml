@@ -1,0 +1,17 @@
+{{- if .Values.persistence.appData.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "loto.fullname" . }}-app-data
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.persistence.appData.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.appData.size }}
+  {{- if .Values.persistence.appData.storageClassName }}
+  storageClassName: {{ .Values.persistence.appData.storageClassName }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,79 @@
+adminUser: admin
+automountServiceAccountToken: false
+rbac: {create: false}
+testFramework: {enabled: false}
+persistence:
+  enabled: false
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+service:
+  type: NodePort
+  nodePort: 31001
+  port: 80
+extraVolumes:
+  - name: probes
+    configMap: {name: loto-probes}
+extraContainers: |
+  - name: loto-probes
+    image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+    command: [python, -Bu, /probes/probes.py]
+    ports:
+      - {name: loto-probes, containerPort: 9199}
+    env:
+      - name: LOCAL_AUTH
+        valueFrom:
+          secretKeyRef: {name: grafana, key: admin-password}
+      - name: NODE_IP
+        valueFrom:
+          fieldRef: {fieldPath: status.hostIP}
+    volumeMounts:
+      - {name: probes, mountPath: /probes, readOnly: true}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    resources:
+      requests: {cpu: 10m, memory: 24Mi}
+      limits: {cpu: 200m, memory: 64Mi}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prom
+        jsonData: {timeInterval: 30s}
+        type: prometheus
+        url: http://prometheus-server.monitoring.svc.cluster.local
+        access: proxy
+        isDefault: true
+      - name: Loki
+        uid: loki
+        type: loki
+        url: http://loki.monitoring.svc.cluster.local:3100
+        access: proxy
+grafana.ini:
+  feature_toggles:
+    enable: canvasPanelPanZoom
+  plugins:
+    preinstall_disabled: true
+    preinstall: []
+    preinstall_sync: []
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        folder: LotoTet
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/default
+dashboardsConfigMaps:
+  default: grafana-dashboard-lototet

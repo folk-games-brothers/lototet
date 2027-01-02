@@ -1,0 +1,88 @@
+{{- if not .Values.split.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "loto.fullname" . }}-app
+  labels:
+    {{- include "loto.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  replicas: {{ .Values.app.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "loto.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: app
+  template:
+    metadata:
+      labels:
+        {{- include "loto.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: app
+    spec:
+      containers:
+        - name: app
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.app.service.port }}
+              protocol: TCP
+          env:
+            {{- range $k, $v := .Values.app.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            {{- range $k, $v := .Values.secretEnv }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "loto.fullname" $ }}-secret
+                  key: {{ $k }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.app.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.app.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.app.probes.readiness.periodSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.app.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.app.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.app.probes.liveness.periodSeconds }}
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}
+          volumeMounts:
+            - name: app-data
+              mountPath: {{ .Values.persistence.appData.mountPath }}
+            - name: tts-cache
+              mountPath: {{ .Values.persistence.ttsCache.mountPath }}
+            {{- if .Values.voiceData.enabled }}
+            - name: voice-data
+              mountPath: {{ .Values.voiceData.mountPath }}
+              readOnly: {{ .Values.voiceData.readOnly }}
+            {{- end }}
+      volumes:
+        - name: app-data
+          {{- if .Values.persistence.appData.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "loto.fullname" . }}-app-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tts-cache
+          {{- if .Values.persistence.ttsCache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "loto.fullname" . }}-tts-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.voiceData.enabled }}
+        - name: voice-data
+          hostPath:
+            path: {{ .Values.voiceData.hostPath }}
+            type: Directory
+        {{- end }}
+{{- end }}

@@ -1,0 +1,120 @@
+# Default values for local k3d lab (single node, 16GB RAM machine).
+split:
+  enabled: false
+  frontendImageTag: "" # Optional independent frontend rollout in split mode.
+  backendImageTag: "" # Optional independent backend rollout without restarting the database.
+  existingSecret: loto-runtime
+  nodePort: 31000
+  publicHost: localhost
+  frontendResources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 192Mi }
+  dbResources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+app:
+  image:
+    repository: lototet-app
+    tag: local
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 3000
+  env:
+    PORT: "3000"
+    DATA_DIR: /app/data
+    DB_PATH: /app/data/loto.db
+    TTS_SERVICE_URL: http://tts:5001
+    VOICE_DATA_DIR: /voice-data
+    TTS_CACHE_DIR: /app/cache/tts
+    LOTO_PUBLIC_HOST: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  probes:
+    path: /health
+    readiness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      initialDelaySeconds: 15
+      periodSeconds: 20
+
+tts:
+  image:
+    repository: lototet-tts
+    tag: local
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 5001
+  env:
+    VIENEU_VOICE_REF_AUDIO: /voice-data/loto-voice-maygira.mp3
+    HF_HOME: /models/huggingface
+    VIENEU_HOME: /voices
+    TTS_CACHE_DIR: /app/cache/tts
+    TTS_CACHE_MAX_BYTES: "536870912"
+    TTS_CACHE_TTL_SECONDS: "604800"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  probes:
+    path: /health
+    # TTS model loading can take long on first run.
+    startup:
+      failureThreshold: 60
+      periodSeconds: 10
+    readiness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      initialDelaySeconds: 30
+      periodSeconds: 20
+
+persistence:
+  appData:
+    enabled: true
+    size: 1Gi
+    accessModes: ["ReadWriteOnce"]
+    storageClassName: ""
+    mountPath: /app/data
+  ttsCache:
+    enabled: true
+    size: 5Gi
+    accessModes: ["ReadWriteOnce"]
+    storageClassName: ""
+    mountPath: /app/cache/tts
+  ttsModels:
+    enabled: true
+    size: 10Gi
+    accessModes: ["ReadWriteOnce"]
+    storageClassName: ""
+    mountPath: /models
+  ttsVoices:
+    enabled: true
+    size: 1Gi
+    accessModes: ["ReadWriteOnce"]
+    storageClassName: ""
+    mountPath: /voices
+
+# Local voice-data is mounted from k3d node path (created by: k3d cluster create --volume ...:/voice-data@all)
+voiceData:
+  enabled: true
+  hostPath: /voice-data
+  mountPath: /voice-data
+  readOnly: true
+
+# Optional extra env/secret values. Do NOT commit real secrets.
+secretEnv: {}
+#  ADMIN_PASSWORD: "change-me"
